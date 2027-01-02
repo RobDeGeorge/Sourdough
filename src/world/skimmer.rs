@@ -32,6 +32,9 @@ const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
+/// So near, across the water, a swimmer gets on, and no deeper under her than this.
+const SWIMS: f32 = 3.0;
+const DIVES: f32 = 3.5;
 /// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
 const FLOATS: f32 = 1.50;
 /// Where the handlebar turns about its post.
@@ -150,6 +153,9 @@ fn awake(hers: Query<&Skimmer>, mut shifts: MessageReader<super::origin::Shifted
 /// Where her engine blows from, and how wide.
 pub(super) const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
 const MOUTH_WIDE: f32 = 0.20;
+/// How long a kick in the air is seen at her nozzle, seconds; and from how high it still stirs up what lies under her, metres.
+const BURST: f32 = 0.45;
+const RING: f32 = 4.0;
 
 /// How hard her engine blows: a glow as she hovers, more with the gas and the faster she goes, most with the burner.
 fn blows(gas: f32, burner: bool, pace: f32) -> f32 {
@@ -311,6 +317,12 @@ fn from_hull(at: &Transform, place: Vec3) -> f32 {
     on.distance(Vec3::new(0.0, 0.0, on.z.clamp(-1.8, 2.0)))
 }
 
+/// Whether one is near enough to get on. Over deep water she hovers two metres above a swimmer's feet, and one gets off beside her further
+/// out than `REACH`: for who swims only the way across the water counts, or nobody in the sea would ever get on again.
+fn in_reach(at: &Transform, feet: Vec3, swims: bool) -> bool {
+    if swims { at.translation.y - feet.y < DIVES && from_hull(at, feet.with_y(at.translation.y)) < SWIMS } else { from_hull(at, feet) < REACH }
+}
+
 /// Where one gets on, on the side one stands on.
 fn beside(at: &Transform, feet: Vec3) -> Vec3 {
     let side = if at.compute_affine().inverse().transform_point3(feet).x < 0.0 { -1.0 } else { 1.0 };
@@ -354,6 +366,7 @@ fn board(
 ) {
     let (me, mut motion, mut mode) = player.into_inner();
     let mut now = None;
+    let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
     for (mut her, at) in &mut hers {
         if her.ridden {
             // Flown off by oneself, or fetched away.
@@ -368,7 +381,7 @@ fn board(
             her.leaving |= intent.interact && her.on >= 1.0;
             // Gas again, and one stays.
             her.leaving &= intent.travel.z <= 0.0 || her.down;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || from_hull(at, motion.feet()) < REACH) {
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || in_reach(at, motion.feet(), swims)) {
             now = Some("skim_near");
             let asks = intent.interact && !claimed.0;
             let slowly = switches.on("skimmer_mounts");
@@ -376,7 +389,6 @@ fn board(
             let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
             // Who swims goes there swimming; who would have to step off a dock gets on from where they are.
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
-            let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
             let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
@@ -414,7 +426,10 @@ fn ride(
     let (me, mut motion, mut mode) = player.into_inner();
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let dt = time.delta_secs();
-    let (_, feel) = Ships::if_on(ships.as_deref(), &switches);
+    let (_, mut feel) = Ships::if_on(ships.as_deref(), &switches);
+    if !switches.on("skimmer_boost") {
+        feel.kicks = 0.0;
+    }
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
     for (hull, mut her, mut at) in &mut hers {
         let her = &mut *her;
@@ -443,7 +458,29 @@ fn ride(
         });
         let afloat = wet >= 2;
         (her.goes, her.afloat) = (go, afloat);
+        // As high as the ship may go and no higher.
+        if her.sledge.pos.y > super::flight::CEILING - 5.0 {
+            feel.kicks = 0.0;
+        }
         let landed = her.sledge.step(&feel, go, under, afloat, dt);
+        // A kick close over something: what lies there is blown away in a ring.
+        let low = her.sledge.pos.y - under.into_iter().fold(f32::MIN, f32::max);
+        if her.sledge.since < was.since && low < RING {
+            let strong = 1.0 - 0.6 * low / RING;
+            let mid = her.sledge.pos.with_y(under.into_iter().sum::<f32>() / 4.0 + 0.06);
+            for i in 0..12 {
+                let round = |i: f32| Quat::from_rotation_y(i * std::f32::consts::TAU / 12.0) * Vec3::X;
+                let (out, next) = (round(i as f32), round(i as f32 + 1.0));
+                if afloat {
+                    veils.write(Veil { at: mid + out * 1.1, along: (next - out) * 1.1, push: out * 5.0 * strong + Vec3::Y * 1.6 * strong, count: 4 });
+                } else {
+                    dusts.write(Dust { at: mid + out * 1.1, push: out * 3.2 * strong + Vec3::Y * 0.5, wide: 0.5, puffs: 1 });
+                }
+            }
+            if afloat {
+                stirs.write(Stir { at: mid, radius: 1.6, push: Vec3::NEG_Y * 1.2 * strong });
+            }
+        }
 
         // What she runs into.
         let mut hard = 0f32;
@@ -509,9 +546,11 @@ fn ride(
         }
         for (mut nozzle, _) in nozzles.iter_mut().filter(|n| n.1.parent() == hull) {
             let push = blows(go.gas, go.burn, her.sledge.vel.length());
-            let push = nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp());
+            // A kick is there at once, and burns out within half a second.
+            let kick = (1.0 - her.sledge.since / BURST).max(0.0);
+            let push = (nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp())).max(1.5 * kick);
             // From behind one looks over it: never as far as the eye.
-            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE, power: her.sledge.power, push, long: 0.25 + 1.15 * push });
+            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE * (1.0 + 0.45 * kick), power: her.sledge.power, push, long: 0.25 + 1.15 * push });
         }
         at.translation = her.sledge.pos;
         at.rotation = turn;
@@ -555,9 +594,14 @@ fn ride(
 /// The eye behind her stands so much higher, for each metre it is off.
 const ABOVE: f32 = 0.20;
 
+/// How much lower than her the view behind her is, metres: in the air she goes up first and it follows, or nobody sees that she flies.
+fn falls_behind(was: f32, rises: f32, dt: f32) -> f32 {
+    ((was + rises * dt) * (-3.0 * dt).exp()).clamp(-0.9, 0.9)
+}
+
 /// How far back from `from` the eye can stand, `want` at most: by the big ship's rule, along the line it really stands on.
-fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
-    let way = back + Vec3::Y * ABOVE;
+fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, rises: f32, want: f32) -> f32 {
+    let way = back + Vec3::Y * rises;
     let long = way.length().max(0.1);
     super::ship::eye_has(space, filter, from, way, want * long, [0.9, 0.8]) / long
 }
@@ -569,16 +613,16 @@ fn view(
     mut outlook: ResMut<Outlook>,
     mut cabin: ResMut<Cabin>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Skimmer>)>,
-    space: SpatialQuery,
+    (space, sea): (SpatialQuery, Sea),
     player: Single<Entity, With<Player>>,
     hers: Query<(&Skimmer, &Transform)>,
     bars: Query<&Transform, (With<Bar>, Without<Skimmer>, Without<PlayerCamera>)>,
     mut was: Local<Option<(f32, f32, f32)>>,
     mut rests: Local<f32>,
-    mut kept: Local<(f32, f32)>,
+    mut kept: Local<(f32, f32, f32)>,
 ) {
     let Some((her, at)) = hers.iter().find(|h| h.0.ridden) else {
-        (*was, *kept) = (None, (0.0, 0.0));
+        (*was, *kept) = (None, default());
         return;
     };
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -597,17 +641,27 @@ fn view(
 
     let pace = s.vel.length();
     let fast = (pace / 38.0).clamp(0.0, 1.0);
-    let e = 1.0 - (-5.0 * dt).exp();
-    kept.0 += (0.16 * fast * fast - kept.0) * e;
-    let mut want = if her.outside { 5.6 + 2.2 * fast } else { 0.0 };
+    // A kick is there at once: the view widens, she runs away from it a little, and it comes after her.
+    let kick = (1.0 - s.since / BURST).max(0.0);
+    kept.0 += (0.16 * fast * fast + 0.14 * kick - kept.0) * (1.0 - (-if kick > 0.0 { 12.0 } else { 5.0 } * dt).exp());
+    kept.2 = falls_behind(kept.2, if s.aloft > 0.0 { s.vel.y } else { 0.0 }, dt);
+    let mut want = if her.outside { 5.6 + 2.2 * fast + 1.8 * kick } else { 0.0 };
+    // What she flies ahead of the view is part of the line the eye stands on: pulled in close it is all but nothing.
+    let rises = if her.outside { ABOVE - kept.2 / want } else { ABOVE };
     if her.outside {
-        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), want);
+        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), rises, want);
     }
     kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 10.0 } else { 3.0 } * dt).exp());
+    let mut above = kept.1 * rises;
+    if her.outside {
+        // The sea stops no ball: over it the eye is held by hand.
+        let eye = at.transform_point(EYE) + *camera.back() * kept.1 + Vec3::Y * above;
+        above += sea.surface(eye).map_or(0.0, |water| (water + 0.4 - eye.y).max(0.0));
+    }
     let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
     *outlook = Outlook {
         behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
-        above: kept.1 * ABOVE,
+        above,
         // The horizon tips with her, but less than she does.
         lean: s.roll * if her.outside { 0.15 } else { 0.45 },
         shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
@@ -702,7 +756,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_view_comes_after_her_and_catches_up() {
+        // Up at 6 m/s and down again, as a hop and the boost go: seen, but never lost, and level again soon after.
+        let (mut low, mut most) = (0.0, 0f32);
+        for i in 0..240 {
+            let t = i as f32 / 60.0;
+            low = falls_behind(low, if t < 0.84 { 6.0 - 14.3 * t } else { 0.0 }, 1.0 / 60.0);
+            most = most.max(low);
+            assert!(low.abs() <= 0.9);
+        }
+        assert!(most > 0.4 && low.abs() < 0.01, "{most} {low}");
+    }
+
     /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
+    /// Whoever got off over deep water never got on again: she hung too high over them, and they were let off out of reach (2 January).
+    #[test]
+    fn a_swimmer_gets_on_again_from_both_sides_and_in_waves() {
+        for (side, wave, lean) in [-1.0, 1.0].into_iter().flat_map(|s| [-0.4, 0.0, 0.4].into_iter().flat_map(move |w| [-0.15, 0.0, 0.15].map(|l| (s, w, l)))) {
+            // She hovers 0.9 m over the water; the swimmer's feet go up and down with their own wave, and the sea carries them off a little.
+            let at = Transform::from_xyz(40.0, 0.9, -30.0).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_z(lean));
+            let feet = at.transform_point(Vec3::new(side * (OFF + 0.3), 0.0, 0.2)).with_y(wave - FLOATS);
+            assert!(in_reach(&at, feet, true), "side {side}, wave {wave}, lean {lean}");
+            assert!(!in_reach(&at, feet - Vec3::Y * 6.0, true), "not from the bottom of the sea");
+            assert!(!in_reach(&at, feet, false), "who stands that far below her does not reach her");
+        }
+    }
+
     #[test]
     fn one_goes_round_her() {
         for feet in [Vec3::new(0.1, 0.0, -3.4), Vec3::new(-0.2, 0.0, 3.6), Vec3::new(1.0, 0.0, -2.6), Vec3::new(-2.2, 0.0, 1.9), Vec3::new(2.4, 0.0, 0.2)] {

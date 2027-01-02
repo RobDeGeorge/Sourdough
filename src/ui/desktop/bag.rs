@@ -18,7 +18,7 @@ use bevy::window::PrimaryWindow;
 use super::Panel;
 use super::folk::{FEET, HATS};
 use super::keep::Kept;
-use super::look::{Act, Theme, bold, font, frame, gold, ink, muted, pearl, rim, window, words};
+use super::look::{Act, Sheet, Theme, bold, font, frame, gold, ink, muted, pearl, rim, window, words};
 use super::someone::{Style, TOPS};
 use crate::bag::{Bag, NUMBERS, PLACES};
 use crate::messages::{ToGame, ToUi};
@@ -336,7 +336,7 @@ fn tells(now: &Seen) -> Tells {
 
 fn draw(commands: &mut Commands, now: &Seen, tells: &Tells, pictures: &Pictures) {
     let whole = commands
-        .spawn((Whole, GlobalZIndex(43), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }))
+        .spawn((Whole, Sheet { always: true }, GlobalZIndex(43), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }))
         .id();
     let sheet = frame(commands, whole);
     let page = window(commands, sheet, &format!("bag  {} of {PLACES}", now.bag.many()), true, Node { width: percent(100), height: percent(100), ..default() });

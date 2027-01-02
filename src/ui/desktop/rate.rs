@@ -24,7 +24,7 @@ impl Plugin for RatePlugin {
     }
 }
 
-fn setup(mut commands: Commands) {
+pub(super) fn setup(mut commands: Commands) {
     let node = Node { position_type: PositionType::Absolute, right: px(EDGE), top: px(EDGE), padding: UiRect::axes(px(8), px(2)), ..default() };
     commands.spawn((Rate, GlobalZIndex(23), Visibility::Hidden, node, BackgroundColor(glass()), Text::new(""), TextLayout::justify(Justify::Right), font(13.0), TextColor(pearl()), shadow()));
 }

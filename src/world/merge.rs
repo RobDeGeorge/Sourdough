@@ -11,6 +11,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
+use super::holster::Pouch;
+use super::in_hand::Carried;
 use super::indoors::{Furnishing, Within};
 use super::layers::{Layer, layer_of};
 use super::loose::Loose;
@@ -87,7 +89,7 @@ pub fn merge(
         (Without<Within>, Without<Alone>),
     >,
     names: Query<&Name>,
-    loose: Query<(), With<Loose>>,
+    loose: Query<(), Or<(With<Loose>, With<Pouch>, With<Carried>)>>,
     (says, parents): (Query<(Option<&Layer>, Option<&Name>)>, Query<&ChildOf>),
     painted: Res<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -96,7 +98,8 @@ pub fn merge(
     for (part, object, mesh, paint, at, layers, unshaded, indoors) in &shown {
         let Ok(name) = names.get(object.parent()).map(|n| n.as_str()) else { continue };
         // Not all that is loose is in the scene's own list: the cellar's barrels were not, and stood there as a picture of themselves
-        // that nothing could break (note 149).
+        // that nothing could break (note 149). Nor is what somebody carries or has on them: a pouch of two pieces alike was built into
+        // the world, and nobody had one at the belt (note 186).
         if moves(&area, name) || loose.contains(object.parent()) {
             continue;
         }
@@ -219,6 +222,22 @@ mod tests {
         app.world_mut().run_system_cached(merge).unwrap();
         app.world_mut().flush();
         assert_eq!(parts.map(|e| app.world().entity(e).contains::<Mesh3d>()), [false, false, true, true]);
+    }
+
+    /// Note 186: the same pouch open and drawn shut, two pieces alike, hangs on a belt and is not built into the world.
+    #[test]
+    fn what_one_has_on_oneself_is_not_drawn_with_what_is_fixed() {
+        let mut app = scenes::app();
+        app.init_asset::<Painted>();
+        let extension = PaintedLight::mullein(app.world().resource::<CurrentArea>());
+        let paint = app.world_mut().resource_mut::<Assets<Painted>>().add(Painted { base: default(), extension });
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(Cuboid::from_length(0.1));
+        let pouch = app.world_mut().spawn((Name::new("Whatever_Pouch"), Pouch("Hop_Glass"), Transform::default())).id();
+        let post = app.world_mut().spawn((Name::new("Timber"), Transform::default())).id();
+        let parts = [pouch, pouch, post, post].map(|of| app.world_mut().spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), GlobalTransform::default(), ChildOf(of))).id());
+        app.world_mut().run_system_cached(merge).unwrap();
+        app.world_mut().flush();
+        assert_eq!(parts.map(|e| app.world().entity(e).contains::<Mesh3d>()), [true, true, false, false]);
     }
 
     #[test]
