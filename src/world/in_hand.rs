@@ -501,7 +501,7 @@ fn change(
     let (mode, moves, motion) = *me;
     let free = free(*mode);
     // Whoever hangs from an edge needs both hands: what one holds goes on the back, and comes again as soon as one stands (note 175).
-    let hangs_on = moves.is_some_and(|m| m.hanging()) && switches.on("both_hands_hang");
+    let hangs_on = moves.is_some_and(|m| m.hanging() || m.scaling().is_some()) && switches.on("both_hands_hang");
     *away = free && (hangs_on || *away && !(motion.is_none_or(|m| m.ground.is_some()) && moves.is_none_or(|m| !m.busy())));
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");

@@ -1,10 +1,13 @@
 //! Ladders and ropes to climb by one's own keys (switch `climbs`): whoever stands one up puts a `Climb` on it, and the rest is
 //! `moves.rs`. Looked up anew in every tick, so nobody hangs on to one that has gone, and a shift of the world moves both alike.
 
+use avian3d::math::*;
+use avian3d::prelude::*;
 use bevy::prelude::*;
 use bevy::transform::helper::TransformHelper;
 
-use super::motion::Motion;
+use super::input::PlayerIntent;
+use super::motion::{LOOSE, Motion, TRUNK};
 use crate::switches::Switches;
 use crate::world::loose::{Grasp, Hands, Loose};
 
@@ -70,9 +73,10 @@ impl Cable {
 }
 
 /// The nearest within a step or two, as it stands in the world now; and whether one has a thing in the arms, so that both hands are
-/// not free to hold on to an edge. What has its place on the back is put there meanwhile (`in_hand.rs`).
+/// not free to hold on to an edge. What has its place on the back is put there meanwhile (`in_hand.rs`). Last:
+/// whether what one goes at may be gone up like a wall (switch `wall_climb`): nothing that moves, such as the ship, and no trunk.
 #[derive(Resource, Default)]
-pub struct Near(pub Option<Climb>, pub Option<Cable>, pub bool);
+pub struct Near(pub Option<Climb>, pub Option<Cable>, pub bool, pub bool);
 
 const LOOKS: f32 = 3.0;
 
@@ -84,10 +88,20 @@ pub fn look(
     all: Query<(Entity, &Climb)>,
     cables: Query<(Entity, &Cable)>,
     places: TransformHelper,
+    (space, intent, parts, bodies, layers): (SpatialQuery, Res<PlayerIntent>, Query<&ColliderOf>, Query<&RigidBody>, Query<&CollisionLayers>),
     mut near: ResMut<Near>,
 ) {
     let free = !hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, grasp)| thing.fills_both_arms(grasp.copied().unwrap_or_default()));
     near.2 = hands.0.is_some();
+    near.3 = switches.on("wall_climb")
+        && me.ground.is_none()
+        && Dir3::new(intent.walk_direction()).is_ok_and(|way| {
+            let hit = space.cast_ray(me.pos.real(), way, 1.2, true, &SpatialQueryFilter::from_mask(!LOOSE));
+            hit.is_none_or(|h| {
+                let body = parts.get(h.entity).map_or(h.entity, |c| c.body);
+                bodies.get(body).map_or(true, |b| b.is_static()) && !layers.get(h.entity).is_ok_and(|l| l.memberships.has_all(TRUNK))
+            })
+        });
     near.0 = all
         .iter()
         .filter(|_| free && switches.on("climbs"))
