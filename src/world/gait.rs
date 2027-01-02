@@ -157,6 +157,8 @@ pub struct Gait {
     /// How far each leg in the air is drawn up under low hips.
     drawn: [f32; 2],
     pub aside: f32,
+    /// How far the left shoulder is ahead of the right one (`aims`).
+    aimed: f32,
     /// How far each arm is on its way to what it holds, and to the knee.
     holds: [f32; 2],
     knees: f32,
@@ -244,7 +246,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, runs_on: false, leads: None, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, aimed: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, runs_on: false, leads: None, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -350,7 +352,17 @@ impl Gait {
 
     /// The left arm is not yet where it would be if it had something to hold (`reach`).
     pub fn reaches(&self) -> bool {
-        self.holds[0] < 0.9
+        self.holds[0] < 0.96
+    }
+
+    /// The left shoulder goes so far ahead of the right one, in radians, as with a gun at the shoulder.
+    pub fn aims(&mut self, turned: f32, dt: f32) {
+        self.aimed = towards(self.aimed, turned, 12.0, dt);
+    }
+
+    /// How far the chest of somebody with a gun at the shoulder tips who looks up or down so far: down is below zero.
+    fn tips(pitch: f32) -> f32 {
+        if pitch < 0.0 { (pitch * 0.65).max(-0.6) } else { (pitch * 0.2).min(0.15) }
     }
 
     /// How far round to the left the shoulders are of somebody whose hands are full and who looks to `yaw`.
@@ -761,6 +773,9 @@ impl Gait {
         let spine = spine.slerp(stride.spine.quat(self.yaw + left * half) * lean(bent * 0.62), much);
         let chest = chest.slerp(stride.chest.quat(self.yaw + left * follows) * lean(bent * 0.55 - breath), much);
         let head = head.slerp(Turned { lean: 0.0, ..stride.head }.quat(m.yaw), much);
+        // With a gun at the shoulder nobody stands square: the trunk turns away under the head.
+        let aimed = self.aimed * (1.0 - self.slide) * (1.0 - 0.5 * bent);
+        let (hips, spine, chest) = (facing(-0.25 * aimed) * hips, facing(-0.6 * aimed) * spine, facing(-aimed) * chest);
         // On one leg: that hip stands out and up, the other hangs, the shoulders tip against it. Less for whoever looks down at oneself.
         let on = self.rests.on * (1.0 - if self.air_in.is_some() { 0.25 } else { 0.6 } * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
         let rolls = |by: f32| Quat::from_rotation_z(by * on);
@@ -770,13 +785,20 @@ impl Gait {
         let straight = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK);
         let (spine, chest) = (spine * lean(stoop * 0.45), chest * lean(stoop));
         let stoops = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) - straight;
+        // And it bends the way the gun points, far more down than back. The hips stay where they are.
+        let tip = Self::tips(m.pitch) * (aimed / 0.5).clamp(0.0, 1.0);
+        let over = |by: f32| facing(m.yaw) * Quat::from_rotation_x(tip * by) * facing(-m.yaw);
+        let before = spine * part(SPINE, CHEST) + chest * part(CHEST, NECK);
+        let (spine, chest) = (over(0.5) * spine, over(1.0) * chest);
+        let tipped = spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) - before;
         let from_hips = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + head * (eyes - rest[NECK]);
-        self.sits_back = (from_hips - facing(self.yaw) * (eyes - rest[HIPS])).dot(facing(self.yaw) * Vec3::NEG_Z).clamp(0.0, 0.35) * much;
+        self.sits_back = (from_hips - tipped - facing(self.yaw) * (eyes - rest[HIPS])).dot(facing(self.yaw) * Vec3::NEG_Z).clamp(0.0, 0.35) * much;
         let back = facing(m.yaw) * Vec3::Z;
         // Chest and shoulders go all the way back, the hips not so far.
         let chest_back = back * self.bow * 0.35;
         let mut at = m.eye - from_hips + back * (BACK + self.bow * 0.65) + facing(self.yaw) * stride.shift * long * much;
 
+        at += tipped;
         at += stoops.with_y(0.0) * (1.0 - much) + Vec3::Y * (stoops.y - stoop * (0.05 + 0.06 * much));
 
         // Real hips are lower the faster one goes, however far the back leans; the view above them stays as calm as it was.

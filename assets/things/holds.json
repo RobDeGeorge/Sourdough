@@ -41,6 +41,7 @@
    "reach": 0.07
   },
   "Laser_Rifle": {
+   "outside": {"butt": [0, 0.016, 0.428], "hollow": [-0.045, 0.03, -0.085], "turned": 0.75},
    "home": {
     "on": "chest",
     "at": [0.085, -0.3, 0.276],
