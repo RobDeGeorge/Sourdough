@@ -1,0 +1,307 @@
+[
+ {
+  "name": "behind-12",
+  "hour": 12,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   75.4,
+   7.3,
+   105.0
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "eye": "behind",
+  "a_second": 30
+ },
+ {
+  "name": "behind-22",
+  "hour": 22,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   75.4,
+   7.3,
+   105.0
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "eye": "behind",
+  "a_second": 30
+ },
+ {
+  "name": "front-22",
+  "hour": 22,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   75.4,
+   7.3,
+   105.0
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "eye": "front",
+  "a_second": 30
+ },
+ {
+  "name": "side-12",
+  "hour": 12,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   75.4,
+   7.3,
+   105.0
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "outside": [
+   2.6,
+   -80.0,
+   0.0
+  ],
+  "a_second": 30
+ },
+ {
+  "name": "own-12",
+  "hour": 12,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   75.4,
+   7.3,
+   105.0
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "a_second": 30
+ },
+ {
+  "name": "side-up-12",
+  "hour": 12,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   69.0,
+   12.5,
+   102.3
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "outside": [
+   2.6,
+   -80.0,
+   0.0
+  ],
+  "a_second": 30
+ },
+ {
+  "name": "side-down-12",
+  "hour": 12,
+  "weather": "clear",
+  "pos": [
+   61.5,
+   7.3,
+   99.0
+  ],
+  "target": [
+   65.0,
+   4.6,
+   100.6
+  ],
+  "on_foot": true,
+  "film": 2.9,
+  "after": 2.2,
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "carry",
+     "what": [
+      "Laser_Rifle"
+     ]
+    }
+   ],
+   [
+    0.3,
+    {
+     "type": "in_hand",
+     "what": "Laser_Rifle"
+    }
+   ]
+  ],
+  "holds": [
+   2.2,
+   2.4
+  ],
+  "outside": [
+   2.6,
+   -80.0,
+   0.0
+  ],
+  "a_second": 30
+ }
+]
