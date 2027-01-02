@@ -221,7 +221,7 @@ mod tests {
     use super::super::folk::Person;
     use super::*;
 
-    const ALL: [&str; 5] = ["crop", "pony", "curls", "beard", "full"];
+    const ALL: [&str; 6] = ["crop", "pony", "ponylow", "curls", "beard", "full"];
 
     fn page(name: &str) -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/page").join(name)
