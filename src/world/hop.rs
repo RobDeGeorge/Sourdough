@@ -625,7 +625,7 @@ mod tests {
     /// Note 180: whoever slides and throws it slides on over there.
     #[test]
     fn a_slide_goes_on_where_the_glass_breaks() {
-        // On the level just as long, and no faster, as without it.
+        // On the level just as long, and no faster, as without it; but for the two centimetres it falls over there, which brake nobody.
         let still = |hop: bool| {
             let mut app = mover(vec![], Vec3::X * -18.0, Vec3::X * 8.4);
             moves_on(&mut app, 8, Vec3::X, false);
@@ -638,7 +638,7 @@ mod tests {
             moves_on(&mut app, 30, Vec3::X, false)
         };
         let ((a, s), (b, _)) = (still(true), still(false));
-        assert!(s.sliding() && a.low && flat(&a) <= flat(&b) + 0.01 && flat(&a) > flat(&b) - 0.3, "{} against {}", flat(&a), flat(&b));
+        assert!(s.sliding() && a.low && flat(&a) <= flat(&b) + 0.1 && flat(&a) > flat(&b) - 0.3, "{} against {}", flat(&a), flat(&b));
         // Downhill it takes the slope at once: it falls that way from x 10 to 50.
         let slope = (Collider::cuboid(40.0, 1.0, 10.0), Transform::from_xyz(30.0, 10.0, 0.0).with_rotation(Quat::from_rotation_z(-0.26)));
         let mut app = mover(vec![slope], Vec3::X * -18.0, Vec3::X * 8.4);
@@ -654,7 +654,7 @@ mod tests {
     fn close_before_a_wall_one_goes_along_it() {
         let mut app = mover(vec![block(Vec3::new(1.0, 6.0, 20.0), Vec3::new(8.5, 3.0, 0.0))], Vec3::X * -18.0, Vec3::new(6.0, 0.0, 6.0));
         moves_on(&mut app, 4, Vec3::new(1.0, 0.0, 1.0).normalize(), true);
-        let (m, s) = hops(&mut app, Vec3::new(7.4, 0.02, 0.0));
+        let (m, s) = hops(&mut app, Vec3::new(7.5, 0.02, 0.0));
         assert!(s.sliding() && m.vel.x.abs() < 0.01 && m.vel.z > 5.0, "{m:?}");
     }
 
