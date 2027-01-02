@@ -618,11 +618,11 @@ pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole:
         // Up the slope with the hips, and the shoulders a little back over the feet.
         let tips = |much: f32| turn.inverse() * Quat::from_axis_angle(aside, much) * turn;
         plan.sways = [tips(0.10 * deep), tips(0.05 * deep), tips((-0.04 + 0.03 * sways) * deep)];
-        plan.shift = Vec3::NEG_Y * (0.14 + 0.03 * goes) * deep - down * 0.05 * deep;
+        plan.shift = Vec3::NEG_Y * (0.12 + 0.03 * goes) * deep - down * 0.05 * deep;
     }
     // In one's own eyes the hips stay as high as they are: there both stand further up the rock, and whichever way one looks no foot is
     // further down it than a leg reaches. Seen from outside it goes out only as the hips come down.
-    let (spread, back, reach) = if whole { (0.12, 0.0, 0.07 + 0.14 * deep) } else { (0.05, 0.09 * deep, 0.07) };
+    let (spread, back, reach) = if whole { (0.07, 0.0, 0.07 + 0.11 * deep) } else { (0.05, 0.09 * deep, 0.07) };
     for leg in 0..2 {
         let s = side(leg);
         // The lower one gives way first.
