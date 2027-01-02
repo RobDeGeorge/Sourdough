@@ -10,6 +10,7 @@
   scripts/talk tune haze=1.5 sound.sea=0.6 --as NAME
   scripts/talk tune moves.slide_drag=5 --as NAME   how one moves, in its own units: assets/recipes/moves.json.
         It is then as if the owner had set it on the page Movement; moves.slide_drag=usual takes it back
+  scripts/talk tune ships.ship_cruise=25 ships.skimmer_hop=3 --as NAME   the same for the ship and the Skimmer: the page Ships
   scripts/talk tune reset --as NAME            everything as built, moved things too
   scripts/talk switch                          the features that can be on or off, and what they are now
   scripts/talk switch ship_jets off --as NAME  for whoever plays now, until `back` or `tune reset`
@@ -19,7 +20,7 @@
         metres north, up, east from where it was built, degrees round, size
         (scripts/talk move Thing back)
 
-Numbers are times the usual: 1 is as built, 0 to 10. Only moves.… are as they are, in metres and seconds.
+Numbers are times the usual: 1 is as built, 0 to 10. Only moves.… and ships.… are as they are, in metres and seconds.
 """
 import fcntl, glob, json, os, re, sys, tempfile, time
 from datetime import datetime, timezone
@@ -43,12 +44,19 @@ SOUNDS = {
 
 
 HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-TOLD = "[sent by the Movement page]"  # as src/ui/desktop/movement.rs has it
+# As src/ui/desktop/movement.rs and ships.rs have them.
+TOLD = {"moves": ("movement", "[sent by the Movement page]"), "ships": ("ships", "[sent by the Ships page]")}
 
 
 def moves():
     with open(os.path.join(HERE, "assets/recipes/moves.json"), encoding="utf-8") as f:
         return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+
+
+def ships():
+    """How the ship and the Skimmer were built, from the list in the game itself."""
+    with open(os.path.join(HERE, "src/world/ships.rs"), encoding="utf-8") as f:
+        return {name: float(usual) for usual, name in re.findall(r'^ *number\(\[([\d.]+), [^]]*\], (?:turned\()?line\(\d, "(\w+)"', f.read(), re.M)}
 
 
 def stop(why):
@@ -211,26 +219,29 @@ def tune(args):
     if not args:
         print("numbers: " + ", ".join(f"{k} ({v})" for k, v in NUMBERS.items()))
         print("sounds: " + ", ".join(f"sound.{k}" + (f" ({v})" if v else "") for k, v in SOUNDS.items()))
-        print("movement: " + ", ".join(f"moves.{k} ({v:g})" for k, v in moves().items()))
+        for group, known in (("moves", moves()), ("ships", ships())):
+            print(f"{TOLD[group][0]}: " + ", ".join(f"{group}.{k} ({v:g})" for k, v in known.items()))
         print("now: " + (json.dumps(now) if now else "everything as built"))
-        told_ = [o for o in lines() if o["who"] == "owner" and str(o.get("text", "")).startswith(TOLD)]
-        print("the owner's movement: " + (f"{told_[-1]['text'][len(TOLD) + 1:]} (since {told_[-1]['at_iso']})" if told_ else "never changed"))
+        for what, begins in TOLD.values():
+            told_ = [o for o in lines() if o["who"] == "owner" and str(o.get("text", "")).startswith(begins)]
+            print(f"the owner's {what}: " + (f"{told_[-1]['text'][len(begins) + 1:]} (since {told_[-1]['at_iso']})" if told_ else "never changed"))
         return
     if args == ["reset"]:
         return keep({})
     for a in args:
         name, _, value = a.partition("=")
-        if name.startswith("moves."):
-            known, name, group = moves(), name.removeprefix("moves."), now.setdefault("moves", {})
+        kind, _, rest = name.partition(".")
+        if kind in TOLD:
+            known, name, group = {"moves": moves, "ships": ships}[kind](), rest, now.setdefault(kind, {})
             if name not in known:
-                stop(f"there is no moves.{name}: scripts/talk tune lists them")
+                stop(f"there is no {kind}.{name}: scripts/talk tune lists them")
             group.pop(name, None)
             if value != "usual":
                 try:
                     v = float(value)
                     assert abs(v) < 1e4
                 except (ValueError, AssertionError):
-                    stop(f"moves.{name} takes a number, or: usual")
+                    stop(f"{kind}.{name} takes a number, or: usual")
                 group[name] = v
             continue
         sound = name.removeprefix("sound.") if name.startswith("sound.") else None

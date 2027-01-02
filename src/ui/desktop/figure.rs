@@ -192,13 +192,13 @@ pub(super) fn in_the_world(file: String) -> String {
 const GROWN: [(&str, &str); 2] = [("curls", "Hair_Curls"), ("swept", "Hair_Swept")];
 
 /// Hands that are there only at times, beside those of `pieces`: closed round a handle; and, for whoever goes bare-handed,
-/// a left glove for when a gloved right hand holds something.
+/// the right one round a ball and a left glove for when a gloved right hand holds something.
 pub(super) fn more_hands(who: &Person) -> Vec<Piece> {
     let hand = |shape, paint, called, dye, rough| Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) };
     if who.hands.is == "leather_gloves" {
         return vec![hand(5, 2, "Glove_Grip_L", Dye::None, 0.80), hand(6, 2, "Glove_Grip_R", Dye::None, 0.80)];
     }
-    vec![hand(16, 3, "Hand_Grip_L", Dye::Hand, 0.55), hand(17, 3, "Hand_Grip_R", Dye::Hand, 0.55), hand(7, 2, "Glove_Rest_L", Dye::None, 0.80)]
+    vec![hand(16, 3, "Hand_Grip_L", Dye::Hand, 0.55), hand(17, 3, "Hand_Grip_R", Dye::Hand, 0.55), hand(23, 3, "Hand_Ball_R", Dye::Hand, 0.55), hand(7, 2, "Glove_Rest_L", Dye::None, 0.80)]
 }
 
 pub(super) fn pieces(who: &Person) -> Vec<Piece> {

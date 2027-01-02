@@ -178,13 +178,43 @@ impl Splinter {
 
     /// One picture. `ray` asks what fixed thing is that way within so far, `water` how high it stands there, and `beds` are the others.
     fn moves(&mut self, at: &mut Transform, dt: f32, ray: impl Fn(Vec3, Vec3, f32) -> Met, water: impl Fn(Vec3) -> Option<f32>, beds: impl Fn() -> Vec<Bed>) {
+        // In its first picture it may have to come up out of the ground.
+        let first = self.inward != Vec3::ZERO;
+        let was = at.transform_point(self.slab.middle);
+        self.goes(at, dt, &ray, water, beds);
+        let now = at.transform_point(self.slab.middle);
+        let far = now.distance(was);
+        if first || far < 1e-6 {
+            return;
+        }
+        // Whatever it did, its middle went through nothing: what slid into a steep bank was inside it, and fell out below (#464).
+        let Some((met, face)) = ray(was, (now - was) / far, far).filter(|(met, _)| *met > 0.0) else { return };
+        let mut stops = was + (now - was) * (met / far) + face * self.slab.half.y.clamp(0.004, 0.05);
+        let back = stops.distance(was);
+        if back > 1e-6 && ray(was, (stops - was) / back, back).is_some_and(|(met, _)| met > 0.0) {
+            stops = was;
+        }
+        at.translation += stops - now;
+        self.speed += face * (-self.speed.dot(face)).max(0.0);
+        if matches!(self.does, Does::Settles { .. }) && face.y <= STAYS {
+            self.does = Does::Flies { knocks: 1 };
+        }
+    }
+
+    fn goes(&mut self, at: &mut Transform, dt: f32, ray: impl Fn(Vec3, Vec3, f32) -> Met, water: impl Fn(Vec3) -> Option<f32>, beds: impl Fn() -> Vec<Bed>) {
         self.knocked = 0.0;
         let slab = self.slab;
         let mut place = at.transform_point(slab.middle);
         let mut stands = at.rotation * slab.turn;
         let below = |place: Vec3, stands: Quat, spare: f32| {
             let from = place + Vec3::Y * 0.3;
-            ray(from, Vec3::NEG_Y, 0.3 + slab.reach(stands, Vec3::Y) + spare).map(|(far, up)| (from - Vec3::Y * far, up))
+            let deep = slab.reach(stands, Vec3::Y) + spare;
+            let (far, up) = ray(from, Vec3::NEG_Y, 0.3 + deep)?;
+            // Higher than its own middle: a low plank it slid under, if there is ground below as well. If not, it is in the ground itself.
+            if far < 0.3 && let Some((low, face)) = ray(place, Vec3::NEG_Y, deep) {
+                return Some((place - Vec3::Y * low, face));
+            }
+            Some((from - Vec3::Y * far, up))
         };
         let inward = std::mem::take(&mut self.inward);
         if let Some((met, face)) = Some(inward.length()).filter(|far| *far > 0.0).and_then(|far| ray(place + inward, -inward / far, far)) {
@@ -551,6 +581,63 @@ mod tests {
                     })
                     .fold(f32::MAX, f32::min);
                 assert!(gap < 0.03, "{barrel}, {i} leans {} degrees on nothing: {gap} m", steep.to_degrees());
+            }
+        }
+    }
+
+    /// A beach with a steep bank at x = 1, and a metre below it other ground, as under the cove's own (#464).
+    #[test]
+    fn what_slides_into_a_steep_bank_stays_above_the_ground() {
+        for steep in [1.0f32, 2.5, 8.0] {
+            let bank = Vec3::new(-steep, 1.0, 0.0).normalize();
+            let ray = |from: Vec3, way: Vec3, far: f32| -> Met {
+                // Shells: met from below as well, and then they face down.
+                let plane = |up: Vec3, through: Vec3, there: &dyn Fn(Vec3) -> bool| {
+                    let d = (through - from).dot(up) / way.dot(up);
+                    (d.is_finite() && d >= 0.0 && d <= far && there(from + way * d)).then_some((d, if way.dot(up) < 0.0 { up } else { -up }))
+                };
+                let all = [plane(Vec3::Y, Vec3::ZERO, &|p| p.x <= 1.0), plane(bank, Vec3::X, &|p| p.x >= 1.0), plane(Vec3::Y, Vec3::NEG_Y, &|_| true)];
+                all.into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0))
+            };
+            for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 25.0] {
+                for quick in 1..=12 {
+                    let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
+                    let mut one = Splinter::new(slab, Vec3::X * quick as f32, Vec3::ZERO, (Stuff::Wood, false), Vec3::ZERO);
+                    one.does = Does::Settles { up: Vec3::Y, tips: 0.0, again: 0 };
+                    let mut at = Transform::from_xyz(0.6, STAVE.y, 0.0);
+                    for _ in 0..(8.0 / dt) as u32 {
+                        one.moves(&mut at, dt, &ray, |_| None, Vec::new);
+                        let p = at.translation;
+                        assert!(p.y > (p.x - 1.0).max(0.0) * steep, "{steep}, {dt}, {quick} m/s: below the ground at {p}");
+                    }
+                    assert!(one.lies(), "{steep}, {dt}, {quick} m/s: {:?} at {}", one.does, at.translation);
+                }
+            }
+        }
+    }
+
+    /// A plank lies low over the ground: what slides under it stays on the ground and comes to rest there, and does not hang from the plank.
+    #[test]
+    fn what_slides_under_a_low_plank_lies_on_the_ground() {
+        for under in [0.08f32, 0.15, 0.25, 0.40] {
+            let ray = |from: Vec3, way: Vec3, far: f32| -> Met {
+                let level = |high: f32, there: &dyn Fn(Vec3) -> bool| {
+                    let d = (high - from.y) / way.y;
+                    (d.is_finite() && d >= 0.0 && d <= far && there(from + way * d)).then_some((d, Vec3::Y * -way.y.signum()))
+                };
+                let plank = |p: Vec3| p.x > 0.0 && p.x < 3.0;
+                [level(0.0, &|_| true), level(under, &plank), level(under + 0.03, &plank)].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0))
+            };
+            for quick in [1.0f32, 2.0, 4.0, 8.0] {
+                for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 25.0] {
+                    let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
+                    let mut one = Splinter::new(slab, Vec3::X * quick, Vec3::ZERO, (Stuff::Wood, false), Vec3::ZERO);
+                    one.does = Does::Settles { up: Vec3::Y, tips: 0.0, again: 0 };
+                    let mut at = Transform::from_xyz(-0.1, STAVE.y, 0.0);
+                    (0..(8.0 / dt) as usize).for_each(|_| one.moves(&mut at, dt, &ray, |_| None, Vec::new));
+                    let y = at.translation.y;
+                    assert!(one.lies() && (y - STAVE.y).abs() < 0.01, "plank {under}, {quick} m/s, {dt:.3}: {:?} at {}", one.does, at.translation);
+                }
             }
         }
     }

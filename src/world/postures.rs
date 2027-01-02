@@ -53,6 +53,28 @@ pub struct Plan {
 /// the arms spread, and everybody's are swung in by some twenty degrees: measured after that, bare and gloved (a test in whole.rs).
 pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
 
+/// The right hand that is closed round a ball, as the arm hangs: where the ball's middle is from the wrist, where the fingers point and
+/// on which side the thumb is.
+#[derive(Clone, Copy, Debug)]
+pub struct Palm {
+    pub ball: Vec3,
+    pub fingers: Vec3,
+    pub thumb: Vec3,
+}
+
+impl Palm {
+    /// Where the wrist has to be and how the hand is turned for the ball to lie in it there, with fingers and thumb that way.
+    pub fn round(&self, ball: Vec3, fingers: Vec3, thumb: Vec3) -> (Vec3, Quat) {
+        let turned = |ahead: Vec3, up: Vec3| {
+            let ahead = ahead.normalize_or(Vec3::NEG_Z);
+            let across = ahead.cross(up).normalize_or(Vec3::X);
+            Quat::from_mat3(&Mat3::from_cols(across, across.cross(ahead), -ahead))
+        };
+        let turn = (turned(fingers, thumb) * turned(self.fingers, self.thumb).inverse()).normalize();
+        (ball - turn * self.ball, turn)
+    }
+}
+
 impl Plan {
     pub(super) fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
