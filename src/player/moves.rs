@@ -1331,7 +1331,9 @@ fn bough(edge: Vec3, into: Vec3, past: f32, low: &Solids) -> Option<(f32, f32, f
     let all: Vec<_> = (0..=(past / STEP).round() as usize).map(|i| high(i as f32 * STEP)).collect();
     let from = all.iter().take(5).position(|h| h.is_some())?;
     let on: Vec<_> = all[from..].iter().map_while(|h| *h).collect();
-    (from + on.len() < all.len()).then(|| (on[0].0, on[on.len() - 1].0, on.iter().fold(f32::MIN, |most, h| most.max(h.1))))
+    let top = on.iter().fold(f32::MIN, |most, h| most.max(h.1));
+    // One that only passes below the edge of a rock is not what the hands hold.
+    (from + on.len() < all.len() && top > -0.05).then(|| (on[0].0, on[on.len() - 1].0, top))
 }
 
 /// Hanging from an edge: which way along it, and how briskly, whoever presses right or left means. None without either key.
