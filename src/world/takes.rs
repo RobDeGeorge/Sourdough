@@ -588,7 +588,8 @@ impl Lives {
         self.lands = (self.lands - dt).max(0.0);
         let (mut rate, mut held) = (1.0, false);
         // Over a hump a slide leaves the ground for a moment, and is a slide all the same: no jump, and no height taken anew.
-        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.12 };
+        // Whoever has been higher comes down first: till then it is a fall.
+        let skims = m.sliding && !m.ground && !self.flew && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.12 };
         let grounded = m.ground || skims;
         if m.ground {
             if let Some((jump, _)) = self.leap.take() {
