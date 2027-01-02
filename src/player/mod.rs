@@ -257,8 +257,9 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly") };
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.hurries(), jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs"), climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
+            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), unders: switches.on("passes_under"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly"), through: switches.on("runs_through") };
+            let sprint = if quick && keeps_on.through { moves.runs_on(&motion, intent.hurries(), intent.walk_direction(), &area.recipes.moves, time.delta()) } else { intent.hurries() };
+            let ask = Ask { way: intent.walk_direction(), sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") && !climb.2, climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
@@ -271,11 +272,14 @@ fn move_player(
             let solids = with(motion.low);
             let mut wants = Vec3::ZERO;
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
-                let speed = if motion.low { motion.limbs.crouched } else if intent.hurries() { motion.limbs.run } else { motion.limbs.walk };
+                let speed = if motion.low { motion.limbs.crouched } else if sprint { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&mut motion, &moves, ask, wish, &area.recipes.moves, time.delta()) } else { wish };
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
                 wants = wish;
+                if *swim == Swim::No && quick && switches.on("frees_wedged") && moves.frees(&mut motion, &solids, time.delta()) {
+                    info!("was wedged in the air, now at {:.2}", motion.feet());
+                }
             }
             if let Some(way) = through::pass(&portals.0, &mut motion, before.vel, wants) {
                 let look = way.look(intent.look() * Vec3::NEG_Z);
