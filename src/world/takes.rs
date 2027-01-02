@@ -241,6 +241,11 @@ impl Takes {
         }
         let balls: Vec<[Vec3; 2]> = rows.iter().map(|r| [0, 1].map(|leg| ball(r, rest, leg))).collect();
         for i in 0..rows.len() {
+            // Nobody stands in a slide. It is one picture that never moves, and by that its feet would be down: held, let go and held again,
+            // dozens of times a second, and the knee with them (note 184).
+            if slides.iter().any(|s| (*s..s + 3).contains(&i)) {
+                continue;
+            }
             let (a, b) = (i.saturating_sub(1).max(rows[i].take.0 as usize), (i + 1).min(rows[i].take.1 as usize - 1));
             for leg in 0..2 {
                 let whole = |k: usize| Vec3::new(rows[k].at.x, 0.0, rows[k].at.y) + facing(rows[k].yaw) * balls[k][leg];
@@ -408,6 +413,10 @@ pub struct Lives {
     wanted: Vec3,
     wants_yaw: f32,
     base: f32,
+    /// How fast the takes carry one along, without the leap from one take to the next.
+    strides: Vec3,
+    /// How high the soles were in the picture before, and how fast they go up or down, over a while.
+    climbs: (f32, f32),
     /// In the air: which jump, from where, and for how long.
     leap: Option<(usize, f32)>,
     lands: f32,
@@ -422,7 +431,6 @@ pub struct Lives {
     over: Vec3,
     /// How far down one is, 0 to 1, and how fast that changes: there without going past it.
     low: (f32, f32),
-    shakes: f32,
     holds: [f32; 2],
     fresh: bool,
     quiet: f32,
@@ -465,7 +473,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -504,7 +512,13 @@ impl Lives {
             let shown = Quat::from_scaled_axis(self.off[b].0) * from.turns[b];
             self.off[b] = (between(shown, next.turns[b]), (self.off[b].1 + spins(self.now as usize, b) - spins(to, b)).clamp_length_max(9.0));
         }
-        self.hips_off.0 += from.hips - next.hips;
+        // As with the turns: where they are, and how fast they go there.
+        let goes_on = |i: usize| {
+            let j = (i + 1).min(t.rows[i].take.1 as usize - 1);
+            (t.rows[j].hips - t.rows[i].hips) * FPS * rate
+        };
+        let faster = goes_on(self.now as usize) - goes_on(to);
+        self.hips_off = (self.hips_off.0 + from.hips - next.hips, (self.hips_off.1 + faster).clamp_length_max(1.5));
         let (goes, calm) = (self.goes(), self.calm());
         for (leg, foot) in self.feet.iter_mut().enumerate() {
             let there = self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long), next.hips.x, calm);
@@ -563,6 +577,7 @@ impl Lives {
         }
         if self.fresh || self.at.distance(m.feet) > 2.5 {
             (self.at, self.yaw, self.wants_yaw, self.base, self.wanted, self.vel) = (m.feet, m.yaw, m.yaw, m.feet.y, flat, (flat, Vec3::ZERO));
+            (self.climbs, self.strides) = ((m.feet.y, 0.0), flat);
             (self.off, self.hips_off, self.feet, self.leap, self.sinks, self.over) = (default(), default(), default(), None, 0.0, Vec3::ZERO);
             let much = (speed / HIS_BEST).max(1.0);
             let want = self.asks(much);
@@ -602,6 +617,9 @@ impl Lives {
         self.since += dt;
         self.lands = (self.lands - dt).max(0.0);
         let (mut rate, mut held) = (1.0, false);
+        // Over a hump a slide leaves the ground for a moment, and is a slide all the same: no jump, and no height taken anew.
+        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.12 };
+        let grounded = m.ground || skims;
         if m.ground {
             if let Some((jump, _)) = self.leap.take() {
                 let to = self.takes.jumps[jump].1;
@@ -610,7 +628,7 @@ impl Lives {
                 }
                 self.lands = if speed > 2.0 { 0.10 } else { 0.45 };
             }
-        } else if self.leap.is_none() && (m.vel.y > 1.5 || m.vel.y < -2.2) {
+        } else if self.leap.is_none() && !skims && (m.vel.y > 1.5 || m.vel.y < -2.2) {
             // The one whose feet are most like one's own.
             let have = self.takes.wants[self.now as usize];
             let like = |j: &usize| (0..15).map(|k| (self.takes.wants[self.takes.jumps[*j].0][k] - have[k]).powi(2)).sum::<f32>();
@@ -698,8 +716,10 @@ impl Lives {
         let steps = facing(self.yaw - from.1) * Vec3::new(to.0.x - from.0.x, 0.0, to.0.y - from.0.y) * long;
         if self.leap.is_some() || m.sliding {
             self.at += flat * dt;
-        } else {
-            self.at += steps;
+            self.strides = flat;
+        } else if dt > 1e-4 {
+            self.strides += (steps / dt - self.strides) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.04).exp());
+            self.at += self.strides * dt;
         }
         self.yaw = wrap(self.yaw + to.1 - from.1);
         let k = 1.0 - (-std::f32::consts::LN_2 * dt / CATCHES_UP).exp();
@@ -720,14 +740,24 @@ impl Lives {
         self.yaw = wrap(self.yaw + left - left.clamp(-1.5, 1.5));
         let stood_at = self.base;
         // Up a step the hips follow the feet; in the air they are where one is.
-        let k = if first || !m.ground { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / 0.05).exp() };
+        // Sliding, one goes over humps and not into every hollow: slower still, but along with a slope, or one would hang over it or be in it.
+        let rate = if first || dt <= 0.0 { 0.0 } else { ((m.feet.y - self.climbs.0) / dt).clamp(-9.0, 9.0) };
+        // In the air one is where one is; what one was off the ground till then goes in a few pictures, not in one.
+        if !grounded && !first {
+            self.base += m.feet.y - self.climbs.0;
+        }
+        self.climbs = (m.feet.y, if first || !grounded { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.08).exp()) });
+        if m.sliding && grounded {
+            self.base += self.climbs.1 * dt;
+        }
+        let k = if first { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding && grounded { 0.12 } else { 0.05 }).exp() };
         // A slope one goes up evenly is no step: there the hips are never behind.
-        if self.footing && m.ground && !first {
+        if self.footing && m.ground && !m.sliding && !first {
             self.base += rises(ground(m.feet).1, m.vel * dt);
         }
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
-        if self.footing && m.ground {
+        if self.footing && m.ground && !m.sliding {
             // The hips go up or down, and what the feet stand on stays where it is.
             for foot in &mut self.feet {
                 foot.ground -= self.base - stood_at;
@@ -819,15 +849,15 @@ impl Lives {
         for b in 5..11 {
             own[b] = Quat::from_rotation_x(0.30 * low) * own[b];
         }
-        // A slide shakes, the more the faster it goes, and as it gives out he sits up.
+        // As a slide gives out he sits up. Nothing shakes in it (note 184): how rough it is the ground itself says, under the hips.
         let pace = m.vel.with_y(0.0).length();
         let slides = self.takes.slides.iter().any(|s| (*s..s + 3).contains(&here));
-        self.shakes += dt * (8.0 + 2.2 * pace);
-        let shakes = if slides { (self.shakes.sin() + (self.shakes * 1.73).sin()) * 0.5 * smooth(1.0, 9.0, pace) * self.lively } else { 0.0 };
         let sits_up = if slides { 1.0 - smooth(3.0, 9.5, pace) } else { 0.0 };
         // And he rides it: into a turn he leans, his weight goes to and fro, and the arm that is not on the ground keeps the balance.
-        let turns = if slides && dt > 0.0 { (((m.vel - self.went) / dt).dot(turn * Vec3::NEG_X) / 12.0).clamp(-1.0, 1.0) } else { 0.0 };
-        self.went = m.vel;
+        // How fast one goes changes with the clock of the game, 64 times a second, and not with every picture: so it is asked over a while.
+        const WHILE: f32 = 0.05;
+        let turns = if slides { ((m.vel - self.went) / WHILE).dot(turn * Vec3::NEG_X) / 12.0 } else { 0.0 }.clamp(-1.0, 1.0);
+        self.went += (m.vel - self.went) * (1.0 - (-dt / WHILE).exp());
         self.banks += (turns - self.banks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.09).exp());
         self.sways += dt * (2.6 + 0.35 * pace);
         let rides = if slides { smooth(1.0, 6.0, pace) * self.lively } else { 0.0 };
@@ -842,14 +872,11 @@ impl Lives {
         for arm in 0..2 {
             let free = smooth(0.08, 0.25, reaches[arm] - reaches[1 - arm]);
             for (b, by) in [(0, 0.8), (1, 1.0), (2, 1.1)] {
-                own[5 + 3 * arm + b] = Quat::from_rotation_z(-free * by * (0.35 * self.banks + 0.32 * to)) * Quat::from_rotation_x(free * by * (0.34 * fro + 0.06 * shakes)) * own[5 + 3 * arm + b];
+                own[5 + 3 * arm + b] = Quat::from_rotation_z(-free * by * (0.35 * self.banks + 0.32 * to)) * Quat::from_rotation_x(free * by * (0.34 * fro)) * own[5 + 3 * arm + b];
             }
         }
         for (b, by) in [(0, 0.16), (1, 0.28), (2, 0.34)] {
-            own[b] = Quat::from_rotation_x(-by * sits_up + 0.032 * shakes) * own[b];
-        }
-        for (b, by) in [(5, 0.05), (6, 0.08), (8, 0.06), (9, 0.11)] {
-            own[b] = Quat::from_rotation_x(by * shakes) * own[b];
+            own[b] = Quat::from_rotation_x(-by * sits_up) * own[b];
         }
         // At ease: the back a little round, one hip higher and that shoulder lower, the elbows bent, the right one more. All takes are
         // told from how he stands, so none of this is in them: measured in A1, A2 and A4 (ACCAD Male1), the legs' change exaggerated.
@@ -894,7 +921,7 @@ impl Lives {
         let stands = m.ground && m.vel.with_y(0.0).length() < 0.6 && self.feet.iter().all(|f| f.held.is_some());
         let over = if stands { ((self.feet[0].off.0 + self.feet[1].off.0) * 0.5).with_y(0.0).clamp_length_max(0.28) } else { Vec3::ZERO };
         self.over += (over - self.over) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.07).exp());
-        let down = (row.hips + self.hips_off.0) * Vec3::new(1.0, 1.0 - 0.40 * low, 1.0) + Vec3::Z * 0.10 * low + Vec3::Y * (0.010 * shakes);
+        let down = (row.hips + self.hips_off.0) * Vec3::new(1.0, 1.0 - 0.40 * low, 1.0) + Vec3::Z * 0.10 * low;
         let mut hips = self.at + self.over + turn * down - Vec3::Y * lifts;
         hips += self.away + (turn * Vec3::X * 0.045 * leg - Vec3::Y * 0.015) * ease;
         if let Some(neck) = neck {
@@ -1007,12 +1034,13 @@ impl Lives {
             let asks = foot.held.unwrap_or(if slow || footing { there + foot.off.0 } else { there });
             let under = ground(asks);
             // Along a slope it goes with the ground at once; only a step takes its time.
-            if footing && m.ground && let Some(last) = foot.asked.filter(|last| last.distance(asks) < 0.6) {
+            if footing && m.ground && !m.sliding && let Some(last) = foot.asked.filter(|last| last.distance(asks) < 0.6) {
                 foot.ground += rises(under.1, asks - last);
             }
             foot.asked = Some(asks);
-            let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
-            foot.ground += (high - foot.ground) * (1.0 - (-18.0 * dt).exp());
+            let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
+            // In a slide no foot follows every hump under it by itself: it takes them over a third of a second, as a whole with the body.
+            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 2.3 } else { 18.0 } * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
             let down = m.ground && (row.down[leg] || plays) && foot.free == 0.0;
@@ -1045,7 +1073,7 @@ impl Lives {
             foot.was = at - Vec3::Y * foot.lifts;
             // On a slope the sole lies on it.
             let mut stands_up = 0.0;
-            let near = if down { 1.0 } else if footing && m.ground { 1.0 - smooth(0.03, 0.18, at.y - self.base - foot.ground - rest[toe].y) } else { 0.0 };
+            let near = if down { 1.0 } else if footing && m.ground && !m.sliding { 1.0 - smooth(0.03, 0.18, at.y - self.base - foot.ground - rest[toe].y) } else { 0.0 };
             if near > 0.0 {
                 let up = if footing {
                     // As the sole lies from heel to ball, which on a rock is not how that one point of it faces.
@@ -1070,7 +1098,7 @@ impl Lives {
             // And neither heel nor ball is in the ground: first the heel comes up, and what is left the whole foot.
             if footing {
                 let (mut heel_up, mut raised) = (0.0, 0.0);
-                if m.ground {
+                if m.ground && !m.sliding {
                     let ball = at + Vec3::Y * stands_up;
                     let ankle_at = ball - out.turn[ankle] * part(ankle, toe);
                     let soles = [ankle_at + out.turn[ankle] * Vec3::new(0.0, -rest[ankle].y, 0.04), ball - out.turn[ankle] * Vec3::Y * rest[toe].y];
@@ -1111,7 +1139,14 @@ impl Lives {
                 (self.feet[l].held, self.feet[l].free) = (None, 0.05);
             }
         }
-        self.sinks = short.into_iter().fold(0.0, f32::max).min(gives).max(self.sinks * (-9.0 * dt).exp());
+        // Never all at once: a hundredth of a second's drop of ten centimetres is a jolt through the whole body, and whatever hangs on it
+        // rattles (note 185). For that moment the foot is a little short of the ground.
+        let short = short.into_iter().fold(0.0, f32::max).min(gives);
+        self.sinks = if short > self.sinks {
+            self.sinks + (short - self.sinks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.02).exp())
+        } else {
+            short.max(self.sinks * (-9.0 * dt).exp())
+        };
         hips.y -= self.sinks;
 
         // Right under low hips a foot goes along the ground, not through the hip: no knee folds that far.
@@ -1962,3 +1997,7 @@ mod tests {
         println!("{} rows, {:.3} ms a search ({sum})", lives.takes.rows.len(), began.elapsed().as_secs_f32() * 1000.0 / n as f32);
     }
 }
+
+#[cfg(test)]
+#[path = "shakes.rs"]
+mod shakes;
