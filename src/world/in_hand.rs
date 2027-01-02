@@ -498,15 +498,17 @@ fn change(
     const AT_ONCE: f32 = 1e3;
     /// So much faster it goes away with an edge in the other hand.
     const AWAY: f32 = 3.0;
+    /// At a run one is up in half a second: the hands are free at once.
+    const AWAY_UP: f32 = 9.0;
     let (mode, moves, motion) = *me;
     let free = free(*mode);
-    // Whoever hangs from an edge needs both hands: what one holds goes on the back, and comes again as soon as one stands (note 175).
-    let hangs_on = moves.is_some_and(|m| m.hanging() || m.scaling().is_some()) && switches.on("both_hands_hang");
+    // Whoever hangs from an edge, or gets up over a high one, needs both hands: what one holds goes on the back, and comes again as soon as one stands (note 175).
+    let hangs_on = moves.is_some_and(|m| m.both_hands()) && switches.on("both_hands_hang");
     *away = free && (hangs_on || *away && !(motion.is_none_or(|m| m.ground.is_some()) && moves.is_none_or(|m| !m.busy())));
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
     let quick = feel.map_or(1.0, |f| f.get("hands.quick", 1.0));
-    let mut dt = if slowly { time.delta_secs() * quick * if *away { AWAY } else { 1.0 } } else { AT_ONCE };
+    let mut dt = if slowly { time.delta_secs() * quick * if !*away { 1.0 } else if moves.is_some_and(|m| m.hanging()) { AWAY } else { AWAY_UP } } else { AT_ONCE };
     let hand = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
     if wanted.adopt(hand) {
         tools.iter_mut().for_each(|(mut t, _)| t.draw = Draw::default());
@@ -977,6 +979,14 @@ mod tests {
             app.world_mut().entity_mut(me).insert(Motion { ground: Some(Vec3::Y), ..Motion::standing_at(Vec3::ZERO) });
             run(&mut app, 1.0);
             assert_eq!(hand(&mut app), Some((name, true)), "{name} did not come back");
+            // Straight up over a high edge at a run it is away within a tenth of a second or so; over a crate one keeps it.
+            for (high, keeps) in [(2.0, false), (0.9, true)] {
+                app.world_mut().entity_mut(me).insert(Moves::getting_up(high));
+                run(&mut app, 0.15);
+                assert_eq!(hand(&mut app).is_some(), keeps, "{name} at {high} m");
+                app.world_mut().entity_mut(me).insert(Moves::default());
+                run(&mut app, 1.0);
+            }
         }
     }
 
