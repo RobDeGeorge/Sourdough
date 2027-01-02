@@ -506,7 +506,8 @@ fn footsteps(
         None => (trod.filter(|_| !landed).map_or(feet, |t| t.at) + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8),
     };
     let under = space.cast_ray(from, to, far, true, &filter);
-    let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
+    // Most solids are the nameless part of a thing with a name; a crown's boughs stand alone and have their own.
+    let name = under.and_then(|h| parents.get(h.entity).ok().and_then(|p| names.get(p.get()).ok()).or_else(|| names.get(h.entity).ok().filter(|n| n.as_str() == "Boughs"))).map_or("", |n| n.as_str());
     let deep = wall.is_none() && water.here(feet).is_some_and(|(_, level)| feet.y < level + 0.03);
     let what = if deep && (name == "Ground" || name.is_empty()) {
         "step_water"
@@ -521,7 +522,7 @@ fn footsteps(
         } else {
             "step_dirt"
         }
-    } else if ["Dock", "Boat", "boat", "Barrel", "Prop_", "Log", "drift", "Porch", "Boards"].iter().any(|w| name.contains(w)) {
+    } else if ["Dock", "Boat", "boat", "Barrel", "Prop_", "Log", "drift", "Porch", "Boards", "Boughs"].iter().any(|w| name.contains(w)) {
         "step_wood"
     } else if name.contains("Lighthouse") {
         // The house is one object; its floor is the porch.
