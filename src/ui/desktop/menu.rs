@@ -406,6 +406,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
     let veil = commands
         .spawn((
             Card,
+            super::look::Sheet { always: false },
             Visibility::Hidden,
             GlobalZIndex(42),
             BackgroundColor(Color::srgba(0.024, 0.020, 0.027, 0.55)),
