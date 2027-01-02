@@ -338,6 +338,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/people.rs`, `birds.rs` | people breathing, blinking, looking at you; gulls |
 | `src/world/airspace.rs` | how far every place in the air is from the nearest thing, from all that is drawn; the gulls steer by it |
 | `src/world/hanging.rs` | lanterns that swing in the wind |
+| `src/company/`, `src/world/guests.rs` | other games in the same world: the words said between them, the host's relay and a guest's line, with nothing of the game in them; and what tells where one is and draws the others. Switch `company`, off; the console's `host`, `join`, `leave`, `who` |
 | `src/recipes.rs`, `assets/recipes/` | the numbers behind what grows, in files: change one, start the game again, nothing is compiled. Bracken, mullein, grass, herbs, hawthorn and heather so far |
 | `src/world/bracken.rs` | fern under the pines: its shape, and where the thickets are. `scripts/look/bracken.py` draws it without the game |
 | `src/world/hawthorn.rs` | thorn trees bent by the wind, where `places` in their recipe says; switch `hawthorn`. `scripts/look/hawthorn.py` draws them without the game: change both |
