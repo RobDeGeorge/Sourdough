@@ -34,6 +34,8 @@ pub struct MovesRecipe {
     pub slide_eases: f32,
     /// How far it can be steered in a second, in radians.
     pub slide_steer: f32,
+    /// How much the body does on the way, seen from outside: 0 only leans into a curve, 1 sways and balances as well.
+    pub slide_lively: f32,
     /// The lowest thing worth climbing, above the soles, and the highest edge the hands reach.
     pub low: f32,
     pub reach: f32,
@@ -120,6 +122,7 @@ impl Default for MovesRecipe {
             slide_most: 17.0,
             slide_eases: 2.0,
             slide_steer: 1.5,
+            slide_lively: 1.0,
             low: 0.5,
             reach: 1.95,
             vault: 1.3,
@@ -179,6 +182,7 @@ impl Recipe for MovesRecipe {
             (&mut self.slide_most, 6.0, 30.0),
             (&mut self.slide_eases, 0.0, 4.0),
             (&mut self.slide_steer, 0.0, 8.0),
+            (&mut self.slide_lively, 0.0, 2.5),
             (&mut self.low, 0.45, 1.0),
             (&mut self.reach, 1.0, 2.6),
             (&mut self.vault, 0.6, 1.8),
