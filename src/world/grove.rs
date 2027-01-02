@@ -1158,7 +1158,7 @@ impl Model {
 /// The near ones: how finely each is drawn, and whether it is solid.
 fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state, switches): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>, Option<Res<Switches>>), mut turn: Local<usize>, (mut made_for, mut stood): (Local<Option<(bool, TreesRecipe)>>, Local<Vec3>)) {
     let _watch = super::survey::watch("step");
-    let boughs = switches.is_some_and(|s| s.on("boughs_hold"));
+    let boughs = switches.is_some_and(|switches| switches.on("boughs_hold"));
     let at = eye(&area, &player);
     // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
     let unseen = super::tiles::unseen(&state);

@@ -172,7 +172,8 @@ fn crown(faces: &[[Vec3; 3]], balls: &[Vec4]) -> Vec<[Vec3; 3]> {
     let holds = |f: &[Vec3; 3]| {
         let middle = (f[0] + f[1] + f[2]) / 3.0;
         let near = cells.get(&cell(middle)).and_then(|all| all.iter().min_by(|a, b| off(middle, a).total_cmp(&off(middle, b))));
-        near.is_some_and(|b| b.w >= HOLDS && off(middle, b) < APART)
+        // Further from it the face belongs to a twig that grows there.
+        near.is_some_and(|b| b.w >= HOLDS && off(middle, b) < 0.16 + 0.3 * b.w)
     };
     // What has a corner lower down is solid already: `lower_part` in collision.rs.
     faces.iter().filter(|f| f.iter().all(|p| p.y >= super::collision::TRUNK_TOP) && holds(f)).copied().collect()
@@ -372,17 +373,19 @@ mod tests {
             let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize());
             let ring = |at: Vec3, i: usize| at + turn * (Quat::from_rotation_y(i as f32 * std::f32::consts::TAU / 8.0) * Vec3::X * wide);
             let many = ((to - from).length() / 0.25).ceil() as usize;
+            // Closed at both ends, as they grow.
+            let ends = [from, to].into_iter().flat_map(|end| (0..8).map(move |i| (end, i))).map(|(end, i)| [end, ring(end, i), ring(end, i + 1)]);
             (0..many).flat_map(|k| (0..8).map(move |i| (k, i))).flat_map(|(k, i)| {
                 let (a, b) = (from.lerp(to, k as f32 / many as f32), from.lerp(to, (k + 1) as f32 / many as f32));
                 [[ring(a, i), ring(b, i), ring(a, i + 1)], [ring(a, i + 1), ring(b, i), ring(b, i + 1)]]
-            }).collect::<Vec<_>>()
+            }).chain(ends).collect::<Vec<_>>()
         };
         let faces = [rod(Vec3::ZERO, Vec3::Y * 6.0, 0.15), rod(Vec3::Y * 4.0, Vec3::new(2.5, 4.0, 0.0), 0.06), rod(Vec3::Y * 5.0, Vec3::new(-2.5, 5.0, 0.0), 0.025)].concat();
         let shape = shell(&crown(&faces, &balls(&faces))).expect("something holds");
-        let meets = |x: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(x, 8.0, 0.0), Vec3::NEG_Y, 8.0, true).map(|(far, _)| 8.0 - far);
-        assert!((1..=9).map(|i| meets(i as f32 * 0.25)).all(|up| up.is_some_and(|up| (up - 4.06).abs() < 0.03)), "the thick one");
-        assert!((2..=9).all(|i| meets(i as f32 * -0.25).is_none()), "the thin one");
-        let across = |y: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.0, y, 3.0), Vec3::NEG_Z, 6.0, true).is_some();
+        let meets = |x: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(x, 8.0, 0.01), Vec3::NEG_Y, 8.0, true).map(|(far, _)| 8.0 - far);
+        assert!((1..=9).map(|i| meets(i as f32 * 0.25 + 0.1)).all(|up| up.is_some_and(|up| (up - 4.06).abs() < 0.03)), "the thick one");
+        assert!((2..=9).all(|i| meets(i as f32 * -0.25 - 0.1).is_none()), "the thin one");
+        let across = |y: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.01, y, 3.0), Vec3::NEG_Z, 6.0, true).is_some();
         assert!(across(3.2) && across(5.6) && !across(1.0), "the trunk, where no other shape is");
     }
 
