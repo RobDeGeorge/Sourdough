@@ -495,6 +495,7 @@ fn setup(mut commands: Commands, figure: &Figure) {
     let whole = commands
         .spawn((
             Whole,
+            super::look::Sheet { always: true },
             Visibility::Hidden,
             GlobalZIndex(43),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.22)),
@@ -871,7 +872,7 @@ fn mouse(
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     button: Res<ButtonInput<MouseButton>>,
     mut wheel: MessageReader<MouseWheel>,
-    scale: Res<UiScale>,
+    scale: Res<super::look::SheetScale>,
     mut draft: ResMut<Draft>,
     mut around: Around,
     mut buttons: Query<(&Press, &ComputedNode, &UiGlobalTransform, &mut BorderColor)>,
