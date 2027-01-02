@@ -802,7 +802,7 @@ impl Moves {
         }
         // Something may stand there by now. Then Space lets go as well, and after a moment one does by oneself.
         // Not where there is a way up further along: a look that way twice a second is enough.
-        let looks = long > GIVES_UP && long % 0.5 < secs;
+        let looks = long >= GIVES_UP && (long * 2.0).floor() > ((long - secs) * 2.0).floor();
         if ask.jump && pulls_up(hung(edge, into, r), edge, into, &solids.low).is_none() || looks && !leads_up(edge, into, solids, r) {
             lets_go(self);
             return false;
