@@ -22,6 +22,9 @@ pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// Whether eyes stay clear some metres off: `skin.rs`.
 pub static CLEAR_EYES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Whether one can have eyes, nose, mouth, ears or jaw of another head: `PARTS`.
+pub static FACE_PARTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// Which cuts are single strands on the page, a bit each in this order, and after them the beards; switched off they look as they did
 /// before, there and in the world. Switches `strands_...`.
 const STRANDED_CUTS: [&str; 3] = ["crop", "pony", "curls"];
@@ -29,6 +32,7 @@ static STRANDED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(
 
 /// Whether this cut, or beard, is drawn strand by strand on the page.
 pub fn stranded(cut: &str) -> bool {
+    let cut = if cut == "ponylow" { "pony" } else { cut };
     let at = STRANDED_CUTS.iter().position(|c| *c == cut).unwrap_or(STRANDED_CUTS.len());
     STRANDED.load(std::sync::atomic::Ordering::Relaxed) >> at & 1 == 1
 }
@@ -38,6 +42,7 @@ pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
     CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
     crate::world::bones::LID_SHADE.store(switches.on("lid_shade"), std::sync::atomic::Ordering::Relaxed);
+    FACE_PARTS.store(switches.on("face_parts"), std::sync::atomic::Ordering::Relaxed);
     crate::world::hollows::ON.store(switches.on("face_hollows"), std::sync::atomic::Ordering::Relaxed);
     crate::world::bones::SOFT_LASHES.store(switches.on("soft_lashes"), std::sync::atomic::Ordering::Relaxed);
     let strands = [switches.on("strands_crop"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
@@ -75,6 +80,8 @@ pub struct Person {
     /// Another head that is mixed in, by its shape, and how much of it: 0 none, 1 all. Empty: nobody.
     pub with: String,
     pub mix: f32,
+    /// Parts of the face that are another head's, by their shape: `PARTS` and `Head::id`.
+    pub parts: BTreeMap<String, String>,
     /// Sliders that are not in the middle, -1 to 1, by their names in the kit.
     pub face: BTreeMap<String, f32>,
     pub body: BTreeMap<String, f32>,
@@ -130,13 +137,16 @@ pub struct Group {
     pub sliders: &'static [(&'static str, &'static str)],
 }
 
-pub const FACE: [Group; 5] = [
+pub const FACE: [Group; 6] = [
     Group { name: "Face", sliders: &[("age", "Age"), ("softness", "Softness"), ("fullness", "Fullness"), ("roundness", "Roundness")] },
     Group { name: "Head, ears", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("ears_size", "Ear size"), ("ears_out", "Ears stick out"), ("ears_pointed", "Pointed ears")] },
     Group { name: "Eyes", sliders: &[("brow_height", "Brow height"), ("brow_ridge", "Brow ridge"), ("brow_tilt", "Brow tilt"), ("eyes_size", "Eye size"), ("eyes_apart", "Eye distance"), ("eyes_height", "Eye height"), ("eyes_tilt", "Eye tilt"), ("eyes_open", "Eyes open")] },
-    Group { name: "Nose, mouth", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip"), ("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
+    Group { name: "Nose", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip")] },
+    Group { name: "Mouth", sliders: &[("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
     Group { name: "Cheeks, jaw", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Full cheeks"), ("jaw_wide", "Jaw width"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward")] },
 ];
+/// What one can have from another head: the name in a file, and how the page calls it. Where each one is: `kit.rs`.
+pub const PARTS: [(&str, &str); 5] = [("eyes", "Eyes"), ("nose", "Nose"), ("mouth", "Mouth"), ("ears", "Ears"), ("jaw", "Jaw")];
 /// What moves too little to be seen from two metres is not on the page. Who has it already keeps it, and chance still uses it.
 pub const HIDDEN: [&str; 17] = ["cheeks_hollow", "chin_cleft", "double_chin", "ear_lobes", "eye_bags", "eye_corner", "eye_fold", "jaw_drop", "lip_bow", "mouth_lines", "nose_bridge", "nose_tip_wide", "nostrils", "temples", "uneven_brow", "uneven_mouth", "uneven_nose"];
 /// How much further a slider goes on the heads made anew than it was made, to its lower and its upper end: measured in pictures, each at its end is to be seen from two metres.
@@ -171,6 +181,7 @@ impl Person {
             from: who.head,
             with: String::new(),
             mix: 0.0,
+            parts: BTreeMap::new(),
             face: BTreeMap::new(),
             body: BTreeMap::new(),
             skin: SKINS[who.skin],
@@ -179,9 +190,9 @@ impl Person {
             hair: HAIRS[who.hair],
             cut: offered(&who.cut).into(),
             beard: who.beard,
-            top: Garment::new(&who.top),
+            top: Garment::new("waistcoat"),
             legs: Garment::new(LEGS[0].id),
-            feet: Garment::new(feet),
+            feet: Garment::new("laced_boots"),
             hands: Garment::new(HANDS[0].id),
             hat: Garment::new(if who.cut == "cap" { "beanie" } else { HATS[0].id }),
         }
@@ -224,6 +235,8 @@ impl Person {
         if let (Some(other), Some(much)) = (other, said["face"]["mix"].as_f64()) {
             (who.with, who.mix) = (other, (much as f32).clamp(0.0, 1.0));
         }
+        let whose = |part: &str| word(&said["face"]["parts"][part]).filter(|id| *id != who.from && HEADS.iter().any(|h| h.id == id));
+        who.parts = PARTS.iter().filter_map(|(part, _)| Some(((*part).to_owned(), whose(part)?))).collect();
         let sliders = |v: &Value| -> BTreeMap<String, f32> {
             let all = v.as_object().into_iter().flatten();
             all.filter_map(|(name, v)| Some((name.clone(), (v.as_f64()? as f32).clamp(-1.0, 1.0)))).filter(|(_, v)| *v != 0.0).take(200).collect()
@@ -258,6 +271,9 @@ impl Person {
         if !self.with.is_empty() {
             face.insert("with".into(), json!(self.with));
             face.insert("mix".into(), json!((self.mix as f64 * 100.0).round() / 100.0));
+        }
+        if !self.parts.is_empty() {
+            face.insert("parts".into(), json!(self.parts));
         }
         let wears: Vec<Value> = [&self.top, &self.legs, &self.feet, &self.hands, &self.hat]
             .iter()
@@ -343,6 +359,15 @@ impl Person {
         if throw() < 0.67 {
             let others: Vec<_> = HEADS.iter().filter(|h| h.id != who.from).collect();
             (who.with, who.mix) = (others[of(throw(), others.len())].id.into(), two(0.15 + 0.45 * throw()));
+        }
+        // And some have a nose or a jaw that is all another's: of somebody who is a man or a woman as they are.
+        let others: Vec<&str> = HEADS.iter().map(|h| h.id).filter(|id| *id != who.from && looks.iter().any(|p| p.from == *id && man(p) == man(one))).collect();
+        for (part, _) in PARTS {
+            let (whether, whose) = (throw() < 0.35, throw());
+            // With the switch off nothing is given to anybody unseen, and chance goes on as it would.
+            if whether && !others.is_empty() && FACE_PARTS.load(std::sync::atomic::Ordering::Relaxed) {
+                who.parts.insert(part.into(), others[of(whose, others.len())].into());
+            }
         }
         who
     }
@@ -459,6 +484,15 @@ mod tests {
             let who = Person::read(&json!({ "face": { "from": "mara", "with": with, "mix": mix } }));
             assert_eq!((who.with.as_str(), who.mix, who.face.len()), ("", 0.0, 0));
         }
+    }
+
+    #[test]
+    fn parts_of_other_faces_are_kept_and_wrong_ones_are_not() {
+        let said = json!({ "face": { "from": "mara", "parts": { "nose": "fisher", "jaw": "mara", "ears": "nobody", "tail": "sailor" } } });
+        let who = Person::read(&said);
+        assert_eq!(who.parts, [("nose".to_owned(), "fisher".to_owned())].into());
+        assert!(who.face.is_empty());
+        assert_eq!(Person::read(&who.write()), who);
     }
 
     #[test]
