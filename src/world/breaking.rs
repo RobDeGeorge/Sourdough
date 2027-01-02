@@ -839,7 +839,7 @@ fn stays(all: impl Iterator<Item = (f32, bool, bool)>) -> String {
 fn count(
     mut asked: MessageReader<ToGame>,
     space: SpatialQuery,
-    lying: Query<(&Transform, Option<&LinearVelocity>, Has<Sleeping>, Option<&Splinter>), With<Piece>>,
+    lying: Query<(&Transform, Option<&LinearVelocity>, Has<Sleeping>, Option<&Splinter>, Entity), With<Piece>>,
     (camera, due): (Single<&Transform, With<PlayerCamera>>, Query<(Entity, &Piece, &Transform)>),
     hands: Res<Hands>,
     (names, parents): (Query<&Name>, Query<&ChildOf>),
@@ -853,11 +853,24 @@ fn count(
     let ground = |e: Entity| names.get(e).is_ok_and(|n| n.as_str() == "Ground") || parents.get(e).is_ok_and(|p| names.get(p.parent()).is_ok_and(|n| n.as_str() == "Ground"));
     let moving: Vec<(f32, Vec3)> = lying
         .iter()
-        .filter(|(_, _, asleep, light)| !light.map_or(*asleep, |l| l.lies()))
-        .map(|(at, speed, _, light)| (light.map_or(speed.map_or(0.0, |s| s.length()), |l| l.speed()), at.translation))
+        .filter(|(_, _, asleep, light, _)| !light.map_or(*asleep, |l| l.lies()))
+        .map(|(at, speed, _, light, _)| (light.map_or(speed.map_or(0.0, |s| s.length()), |l| l.speed()), at.translation))
         .collect();
     // They bed into the sand a little.
-    let through = lying.iter().filter(|(at, ..)| space.cast_ray_predicate(at.translation + Vec3::Y * 60.0, Dir3::NEG_Y, 60.0 - 0.05, true, &solid, &ground).is_some()).count();
+    let under: Vec<(Vec3, f32, bool, Entity)> = lying
+        .iter()
+        .filter_map(|(at, _, _, light, piece)| {
+            let hit = space.cast_ray_predicate(at.translation + Vec3::Y * 60.0, Dir3::NEG_Y, 60.0 - 0.05, true, &solid, &ground)?;
+            Some((at.translation, 60.0 - hit.distance, light.is_some(), piece))
+        })
+        .collect();
+    let through = under.len();
+    // The lowest of all is seldom the one that is meant: so each is named, and the ground below it, if there is any.
+    for (at, deep, light, piece) in &under {
+        let below = space.cast_ray_predicate(*at, Dir3::NEG_Y, 20.0, true, &solid, &ground).map(|hit| hit.distance);
+        let around = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|to| space.cast_ray_predicate(*at + to * 0.3 + Vec3::Y * 60.0, Dir3::NEG_Y, 80.0, true, &solid, &ground).map(|hit| at.y + 60.0 - hit.distance));
+        warn!("through the ground: {:?}, {} at {at:.2}, {deep:.3} m deep, ground below it after {below:?} m, ground 30 cm beside it at {around:.2?}", names.get(*piece).map(|n| n.as_str()), if *light { "a light piece" } else { "a solid one" });
+    }
     let still = moving.iter().max_by(|a, b| a.0.total_cmp(&b.0)).map_or("all lie still".to_string(), |(speed, at)| format!("{} still move, the fastest {speed:.3} m/s at {at:.2}", moving.len()));
     let (all, moving) = (lying.iter().len(), moving.len());
     let lowest = lying.iter().map(|(at, ..)| at.translation).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();

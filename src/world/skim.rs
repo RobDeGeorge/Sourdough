@@ -31,6 +31,8 @@ pub struct Feel {
     pub fast: f32,
     pub burn: f32,
     pub eager: f32,
+    /// How hard she brakes, metres a second for every second.
+    pub brakes: f32,
     /// How fast the bow comes round, radians a second at a walk.
     pub turns: f32,
     /// How quickly a slide ends, with and without gas.
@@ -42,7 +44,7 @@ pub struct Feel {
 
 impl Default for Feel {
     fn default() -> Self {
-        Self { high: 1.0, stiff: 7.0, soft: 0.5, fast: 25.0, burn: 38.0, eager: 1.24, turns: 1.9, grip: [1.7, 3.6], lean: 0.6, hop: 1.5 }
+        Self { high: 1.0, stiff: 7.0, soft: 0.5, fast: 25.0, burn: 38.0, eager: 1.24, brakes: 14.0, turns: 1.9, grip: [1.7, 3.6], lean: 0.6, hop: 1.5 }
     }
 }
 
@@ -165,11 +167,11 @@ impl Sledge {
         let holds = if borne { up } else { 0.25 * up };
         let gas = ride.gas.clamp(-1.0, 1.0);
         if gas > 0.0 {
-            let most = if ride.burn { feel.burn } else { feel.fast } * gas;
+            let most = if ride.burn { feel.burn.max(feel.fast) } else { feel.fast } * gas;
             // Never held back by gas: what the burner gave runs out by itself.
             ahead += (most - ahead).max(-ahead * 0.5) * near(1.0 / feel.eager) * holds;
         } else if gas < 0.0 {
-            ahead = if ahead > 0.0 { (ahead + 14.0 * gas * dt * holds).max(0.0) } else { ahead + (5.0 * gas - ahead) * near(1.2) * holds };
+            ahead = if ahead > 0.0 { (ahead + feel.brakes * gas * dt * holds).max(0.0) } else { ahead + (5.0 * gas - ahead) * near(1.2) * holds };
         } else {
             ahead -= ahead * near(0.4) * holds;
         }
