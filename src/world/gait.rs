@@ -72,6 +72,7 @@ fn tipped(heel: f32, rest: &Places) -> (f32, f32) {
 
 /// From the middle of the wrist to the palm, where a hand lies flat on something.
 const PALM: f32 = 0.022;
+thread_local! { pub static TRY: std::cell::Cell<[f32; 6]> = const { std::cell::Cell::new([0.0; 6]) }; }
 
 /// The world as one stands in it, this picture.
 #[derive(Clone, Copy, Debug)]
@@ -968,7 +969,10 @@ impl Gait {
                 // As thick as the thigh is, straight out from it: it slopes, and measured upward the hand sank into it.
                 let along = (out.at[shin] - out.at[thigh]).normalize_or(Vec3::NEG_Z);
                 let up = (Vec3::Y - along * along.y + chest * Vec3::NEG_Z * 0.1).normalize_or(Vec3::Y);
-                (self.knees * bent, out.at[shin].lerp(out.at[thigh], 0.30) + up * (self.lap + PALM))
+                // Whoever bends over it has the shoulder lower and further ahead: the hand lies nearer to the knee then and not so flat, or the
+                // sleeve behind it sinks into the thigh.
+                let over = (self.bow / BOWS).clamp(0.0, 1.0);
+                (self.knees * bent, out.at[shin].lerp(out.at[thigh], (0.30 - 0.15 * over - TRY.get()[1]).max(0.05)) + up * (self.lap + PALM + 0.012 * over + TRY.get()[0]))
             } else {
                 continue;
             };
@@ -978,7 +982,7 @@ impl Gait {
             let wrist = free.lerp(wrist, much);
             // Squatting or sliding with something in the hand the thighs are where an elbow would hang: it goes out to the side.
             // And on the knees the elbows look outward: straight down the fore-arm would go through the thigh, or between it and the belly.
-            let aside = if m.holds[arm].is_some() { self.low.max(self.slide) } else { 0.75 };
+            let aside = if m.holds[arm].is_some() { self.low.max(self.slide) } else { 0.75 + 0.20 * (self.bow / BOWS).clamp(0.0, 1.0) };
             let pole = Vec3::new(s * 0.55, -1.0, 0.45).lerp(Vec3::new(s * 1.2, -0.05, 0.25), aside);
             let low = out.arm_to(rest, arm, wrist, chest * pole, chest);
             let lies = if m.holds[arm].is_some() {

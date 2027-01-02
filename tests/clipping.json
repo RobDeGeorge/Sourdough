@@ -389,7 +389,7 @@
   ],
   "Bottom_Oilskin_Under through Top_Waistcoat+Top_Shirt_Under | pulls out": [
     6.3,
-    10.4
+    27.9
   ],
   "Bottom_Oilskin_Under through Top_Waistcoat+Top_Shirt_Under | reaches ahead": [
     6.6,
@@ -1449,7 +1449,7 @@
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | runs": [
     1.3,
-    4.4
+    6.9
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | runs along a wall": [
     1.3,
@@ -1468,8 +1468,8 @@
     0.5
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | slides": [
-    -0.0,
-    0.0
+    1.2,
+    3.1
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | squats": [
     -0.0,
@@ -1497,11 +1497,11 @@
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | walks aside": [
     1.3,
-    8.8
+    10.7
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | walks back": [
     1.3,
-    4.4
+    5.8
   ],
   "Feet_SeaBoot_Under through Bottom_Oilskin_Under | walks bent low": [
     -0.0,

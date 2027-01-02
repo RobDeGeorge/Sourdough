@@ -522,7 +522,7 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     plan.back = 0.06;
     for limb in 0..2 {
         let s = side(limb);
-        plan.hands[limb] = Some(edge + turn * Vec3::new(s * 0.24, 0.05, -0.04));
+        plan.hands[limb] = Some(edge + turn * Vec3::new(s * 0.265, 0.05, -0.04));
         plan.elbows[limb] = turn * Vec3::new(s * 0.8, 0.1, 0.8);
         // One foot comes up on it first.
         let up = smooth(0.50 + 0.15 * limb as f32, 0.80 + 0.15 * limb as f32, done);
@@ -770,7 +770,7 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
         let wrist = plan.hands[arm].unwrap_or_else(|| {
             let along = (out.at[shin] - out.at[thigh]).normalize_or_zero();
             let over = plan.turn * Vec3::new(-side(arm) * 0.02, 1.0, 0.0);
-            out.at[thigh] + along * 0.20 + (over - along * over.dot(along)).normalize_or(Vec3::Y) * 0.085
+            out.at[thigh] + along * (0.20 + super::gait::TRY.get()[3]) + (over - along * over.dot(along)).normalize_or(Vec3::Y) * (0.085 + super::gait::TRY.get()[2])
         });
         let low = out.arm_to(rest, arm, wrist, plan.elbows[arm], chest);
         // Flat on the thigh, or round what it holds.
