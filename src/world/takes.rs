@@ -1449,6 +1449,34 @@ mod tests {
         }
     }
 
+    /// What is heard goes with the feet that are drawn: one step for each time a foot is set down, in every pace; and nobody patters.
+    #[test]
+    fn every_foot_set_down_is_heard_once() {
+        let (rest, _) = made();
+        let mut said = vec![];
+        for speed in [1.8f32, 4.6, 8.4] {
+            let (mut lives, dt, mut feet) = (Lives::new(&rest), 1.0 / 60.0, Vec3::ZERO);
+            let (mut heard, mut set, mut was) = (0, 0, [true; 2]);
+            for i in 0..720 {
+                let vel = Vec3::NEG_Z * speed;
+                feet += vel * dt;
+                let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
+                let held = lives.feet.map(|f| f.held.is_some());
+                if i >= 120 {
+                    heard += usize::from(lives.trod.is_some());
+                    set += (0..2).filter(|l| held[*l] && !was[*l]).count();
+                }
+                was = held;
+            }
+            said.push((speed, heard as f32 / 10.0, set as f32 / 10.0));
+        }
+        let line = format!("BEAT at m/s, steps heard a second, feet set down a second: {said:?}");
+        println!("{line}");
+        assert!(!BEAT_SAYS && said.iter().all(|(_, heard, set)| (heard - set).abs() <= 0.21 && *heard < 4.8), "{line}");
+    }
+    const BEAT_SAYS: bool = true;
+
     /// At the edge of a dock, whichever side of it is water: both feet on the planks, standing there as well as coming to a stop.
     #[test]
     fn at_an_edge_both_feet_stand_on_it() {
