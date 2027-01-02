@@ -70,13 +70,15 @@ struct Spell {
     apart: f32,
     /// Its sign: how bright at a place on the page, both from -1 to 1, up being 1.
     sign: fn(Vec2) -> f32,
+    /// What is heard as it comes to the front of the ring.
+    note: &'static str,
 }
 
 const SPELLS: [Spell; 4] = [
-    Spell { does: Kind::Flies(What::Fireball), many: 1, apart: 0.0, sign: flame },
-    Spell { does: Kind::Flies(What::IceSpike), many: 3, apart: 0.10, sign: shards },
-    Spell { does: Kind::Blows, many: 1, apart: 0.0, sign: spiral },
-    Spell { does: Kind::Rises, many: 1, apart: 0.0, sign: peaks },
+    Spell { does: Kind::Flies(What::Fireball), many: 1, apart: 0.0, sign: flame, note: "wheel_fire" },
+    Spell { does: Kind::Flies(What::IceSpike), many: 3, apart: 0.10, sign: shards, note: "wheel_ice" },
+    Spell { does: Kind::Blows, many: 1, apart: 0.0, sign: spiral, note: "wheel_wind" },
+    Spell { does: Kind::Rises, many: 1, apart: 0.0, sign: peaks, note: "wheel_earth" },
 ];
 /// The page of the earth spell, turned over while its switch is off.
 const EARTH: usize = 3;
@@ -535,9 +537,13 @@ fn wield(
                 wheel.near = if came.opened { spell_wheel::room(free) } else { wheel.near + (spell_wheel::room(free) - wheel.near) * (1.0 - (-18.0 * dt).exp()) };
             }
             if came.opened {
-                ui.write(happens(&camera, "page_turns", at.translation, 0.6, 5.0));
+                ui.write(happens(&camera, "wheel_rises", at.translation, 0.6, 5.0));
+            }
+            if let Some(front) = came.passes {
+                ui.write(happens(&camera, SPELLS[front].note, at.translation, 0.6, 5.0));
             }
             if let Some(page) = came.chosen {
+                ui.write(happens(&camera, "wheel_taken", at.translation, 0.6, 5.0));
                 book.page = page;
             }
             book.lifted = wheel.open();
