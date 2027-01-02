@@ -31,6 +31,9 @@ const GIVES: f32 = 0.13;
 const DEEP: f32 = 0.11;
 /// How thick a knee is, from the joint to its front.
 const KNEE_DEEP: f32 = 0.075;
+/// How thick a hand is, and how far its fingers reach from the wrist.
+const HAND_DEEP: f32 = 0.04;
+const FINGERS: f32 = 0.17;
 
 /// How far ahead one looks for where one wants to be, in seconds.
 const AHEAD: [f32; 3] = [0.20, 0.45, 0.80];
@@ -1161,6 +1164,21 @@ impl Lives {
                 let wrist = out.at[hand].lerp(wrist, self.holds[arm]);
                 let low = out.arm_to(rest, arm, wrist, chest * Vec3::new(side(arm) * 0.55, -1.0, 0.45), chest);
                 out.turn[HANDS[arm]] = low;
+            } else {
+                // No hand in a wall: it stays before it, and the elbow bends for it (note 188). One that holds on to something knows best.
+                let fingers = part(fore, hand).normalize_or(Vec3::NEG_Y) * FINGERS;
+                for _ in 0..4 {
+                    let (wrist, tips) = (out.at[hand], out.at[hand] + out.turn[hand] * fingers);
+                    let by = walls.iter().flatten().fold(Vec3::ZERO, |by, (at, face)| {
+                        by + *face * past(wrist + by, *at, *face, HAND_DEEP).max(past(tips + by, *at, *face, HAND_DEEP * 0.5))
+                    });
+                    if by.length() < 0.002 {
+                        break;
+                    }
+                    let bent = out.turn[fore].inverse() * out.turn[hand];
+                    let low = out.arm_to(rest, arm, wrist + by, chest * Vec3::new(side(arm) * 0.55, -1.0, 0.45), chest);
+                    out.turn[hand] = low * bent;
+                }
             }
         }
         out.turn = out.turn.map(|q| q.normalize());
@@ -1702,6 +1720,7 @@ mod tests {
                 let mut last: Option<Pose> = None;
                 let (mut deep, mut most, mut still, mut within) = ((0.0f32, 0.0f32), 0.0f32, 0.0f32, 0);
                 let (mut was, mut steps) = (([true; 2], [0; 2]), Vec::<String>::new());
+                let mut hands = (0.0f32, 0.0f32);
                 for i in 0..480 {
                     let t = i as f32 * dt;
                     // A body runs up against it and stands, from one picture to the next.
@@ -1716,6 +1735,11 @@ mod tests {
                         within += usize::from(over > 0.05);
                         deep.0 = deep.0.max(over);
                         deep.1 = deep.1.max(0.05 - (b.at[leg[5]] - wall).dot(out));
+                    }
+                    for [_, _, _, fore, hand] in ARMS {
+                        let tips = b.at[hand] + b.turn[hand] * (rest[hand] - rest[fore]).normalize() * FINGERS;
+                        hands.0 = hands.0.max(-(tips - wall).dot(out)).max(-(b.at[hand] - wall).dot(out));
+                        hands.1 = hands.1.max(-(b.at[fore] - wall).dot(out));
                     }
                     // Every step so long after the stop, and how far out of place the feet were: to see why, when it fails.
                     let (held, off) = (lives.feet.map(|f| f.held.is_some()), lives.feet.map(|f| (f.off.0.with_y(0.0).length() * 1000.0) as i32));
@@ -1734,9 +1758,9 @@ mod tests {
                     }
                     last = Some(b);
                 }
-                println!("WALL {aslant} from {from}, low {low}: knee {:.3} and toe {:.3} too near, jumps {most:.3}, at last {still:.4}", deep.0, deep.1);
+                println!("WALL {aslant} from {from}, low {low}: knee {:.3} and toe {:.3} too near, hand {:.3} and elbow {:.3} in it, jumps {most:.3}, at last {still:.4}", deep.0, deep.1, hands.0, hands.1);
                 // As it comes to a stop a knee may be in it for a picture or two, which nobody sees.
-                if within > 2 || deep.0 > 0.15 || deep.1 > 0.02 || most > 0.35 || still > if low { 0.02 } else { 0.012 } {
+                if within > 2 || hands.0 > 0.01 || hands.1 > 0.0 || deep.0 > 0.15 || deep.1 > 0.02 || most > 0.35 || still > if low { 0.02 } else { 0.012 } {
                     wrong.push((aslant, from, low, deep, most, still, steps));
                 }
             }
