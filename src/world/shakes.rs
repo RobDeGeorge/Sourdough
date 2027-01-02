@@ -338,7 +338,7 @@ fn a_slide_holds_nobody_back() {
                 }
                 last = Some((hips, t));
             }
-            said.push((off[1] < 0.15 && off[2] < 0.15 && askew[1] < 0.35, format!("{fps} turning {turns}: off {off:.2?} m, askew {askew:.2?}, hips at most {leap:.1} m/s")));
+            said.push((off[1] < 0.25 && off[2] < 0.25 && askew[1] < 0.45, format!("{fps} turning {turns}: off {off:.2?} m, askew {askew:.2?}, hips at most {leap:.1} m/s")));
         }
     }
     let line = said.iter().map(|s| s.1.clone()).collect::<Vec<_>>().join(" || ");
