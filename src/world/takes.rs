@@ -56,6 +56,10 @@ const STAYS: f32 = 0.82;
 const HIS_BEST: f32 = 4.5;
 /// Half of the way to the capsule is made up in so many seconds, and no further than that off it, standing and at a run.
 const CATCHES_UP: f32 = 0.13;
+/// Faster than he ever ran one takes quicker steps more than longer ones, a good four a second at a sprint, and sets the feet further ahead:
+/// no sprinter's thigh goes more than some 45 degrees behind (K. Clark 2025, doi 10.3389/fspor.2025.1535798).
+const LONGER: f32 = 0.35;
+const SET_AHEAD: f32 = 0.10;
 const FAR_OFF: (f32, f32) = (0.10, 0.34);
 /// Half of what lay between two poses is gone after so many seconds.
 const HALF: f32 = 0.075;
@@ -506,7 +510,7 @@ impl Lives {
     }
 
     /// From here on another row is played; what lies between the two fades.
-    fn goes_to(&mut self, to: usize, rate: f32, long: f32) {
+    fn goes_to(&mut self, to: usize, rate: f32, long: f32, much: f32) {
         let (from, _) = self.played(self.now);
         let (next, balls) = self.played(to as f32);
         let t = &self.takes;
@@ -527,7 +531,7 @@ impl Lives {
         self.hips_off = (self.hips_off.0 + from.hips - next.hips, (self.hips_off.1 + faster).clamp_length_max(1.5));
         let (goes, calm) = (self.goes(), self.calm());
         for (leg, foot) in self.feet.iter_mut().enumerate() {
-            let there = self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long), next.hips.x, calm);
+            let there = self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long, much), next.hips.x, calm);
             foot.off.0 = foot.was - there.with_y(there.y + foot.ground) - foot.inwards;
             foot.off.1 = Vec3::ZERO;
         }
@@ -612,10 +616,10 @@ impl Lives {
             self.since = 1.0;
         }
         let first = std::mem::take(&mut self.fresh);
-        // Faster than he ever ran: half of it by longer steps, half by quicker ones.
+        // Faster than he ever ran: a third of it by longer steps, the rest by quicker ones.
         let much = (speed.max(self.vel.0.length()) / HIS_BEST).max(1.0);
         // And bent low they are shorter.
-        let long = much.sqrt() * (1.0 - 0.22 * self.low.0.clamp(0.0, 1.0));
+        let long = much.powf(if m.sliding { 0.5 } else { LONGER }) * (1.0 - 0.22 * self.low.0.clamp(0.0, 1.0));
         let changed = self.wanted.distance(flat) > 1.2;
         self.wanted = flat;
         let y = 2.0 * std::f32::consts::LN_2 / 0.16;
@@ -646,7 +650,7 @@ impl Lives {
             if let Some((jump, _)) = self.leap.take() {
                 let to = self.takes.jumps[jump].1;
                 if self.now < to as f32 - 1.5 {
-                    self.goes_to(to, 1.0, long);
+                    self.goes_to(to, 1.0, long, much);
                 }
                 self.lands = if speed > 2.0 { 0.10 } else { 0.45 };
             }
@@ -660,7 +664,7 @@ impl Lives {
             let costs = |j: &usize| like(j) + if self.takes.jumps[*j].2 == far { 1e6 } else { 0.0 };
             if let Some(jump) = (0..self.takes.jumps.len()).min_by(|a, b| costs(a).total_cmp(&costs(b))) {
                 let (from, to, _) = self.takes.jumps[jump];
-                self.goes_to(if m.vel.y > 0.0 { from } else { (from + to) / 2 }, 1.0, long);
+                self.goes_to(if m.vel.y > 0.0 { from } else { (from + to) / 2 }, 1.0, long, much);
                 self.leap = Some((jump, m.feet.y));
             }
         }
@@ -678,13 +682,13 @@ impl Lives {
                 // Whichever foot is ahead goes on ahead.
                 if !self.takes.slides.contains(&(self.now as usize)) {
                     let ahead = |leg: usize| (facing(-self.yaw) * (self.feet[leg].was - self.at)).z;
-                    self.goes_to(self.takes.slides[(ahead(1) < ahead(0)) as usize], 1.0, 1.0);
+                    self.goes_to(self.takes.slides[(ahead(1) < ahead(0)) as usize], 1.0, 1.0, 1.0);
                 }
                 (held, rate) = (true, 0.0);
             } else if m.low && squats.1 > squats.0 && speed < 0.4 && self.vel.0.length() < 0.8 {
                 let here = (squats.0 as f32..squats.1 as f32).contains(&self.now);
                 if !here {
-                    self.goes_to(squats.0, 1.0, long);
+                    self.goes_to(squats.0, 1.0, long, much);
                 }
                 (held, rate) = (true, 0.0);
             } else if self.ease > 0.0 && m.ground && self.lands == 0.0 && speed < 0.3 && self.vel.0.length() < 0.35 && wrap(self.wants_yaw - self.yaw).abs() < 0.15 && !self.takes.stands.is_empty() {
@@ -696,7 +700,7 @@ impl Lives {
                 match which {
                     Some(k) if self.now >= end => {
                         let next = self.takes.stands[(k + 1) % self.takes.stands.len()].0;
-                        self.goes_to(next + 2, 1.0, long);
+                        self.goes_to(next + 2, 1.0, long, much);
                     }
                     Some(_) => {}
                     None if self.since > EVERY => {
@@ -705,7 +709,7 @@ impl Lives {
                         let like = |i: &usize| (0..15).map(|k| (self.takes.wants[*i][k] - have[k]).powi(2)).sum::<f32>();
                         let all = self.takes.stands.iter().flat_map(|s| (s.0 + 2..s.1.saturating_sub(30)).step_by(4));
                         if let Some(to) = all.min_by(|a, b| like(a).total_cmp(&like(b))) {
-                            self.goes_to(to, 1.0, long);
+                            self.goes_to(to, 1.0, long, much);
                         }
                     }
                     None => {}
@@ -714,7 +718,7 @@ impl Lives {
             } else if self.lands == 0.0 && (self.since > EVERY || changed && self.since > SOONEST || self.now >= end) {
                 let to = self.takes.best(self.now as usize, &want);
                 if to != self.now as usize {
-                    self.goes_to(to, 1.0, long);
+                    self.goes_to(to, 1.0, long, much);
                 } else {
                     self.since = 0.0;
                 }
@@ -808,7 +812,7 @@ impl Lives {
             *off = fades(*off, half, dt);
         }
         self.hips_off = fades(self.hips_off, half, dt);
-        self.pose(m, rest, neck, ground, row, balls, long, much, dt)
+        self.pose(m, rest, neck, ground, row, balls, (long, if m.sliding { 1.0 } else { much }), much, dt)
     }
 
     /// What comes down in this picture: for the ear, and for whatever is to happen under a foot. Each part once for every step.
@@ -855,7 +859,7 @@ impl Lives {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn pose(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3), row: Row, balls: [Vec3; 2], long: f32, much: f32, dt: f32) -> Pose {
+    fn pose(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3), row: Row, balls: [Vec3; 2], (long, runs): (f32, f32), much: f32, dt: f32) -> Pose {
         let turn = facing(self.yaw);
         let goes = self.goes();
         let mut own: [Quat; WIDE] = std::array::from_fn(|b| (Quat::from_scaled_axis(self.off[b].0) * row.turns[b]).normalize());
@@ -1018,7 +1022,7 @@ impl Lives {
         for leg in 0..2 {
             let [_, _, _, _, ankle, toe] = LEGS[leg];
             let foot = &mut self.feet[leg];
-            let mut ball = wider(leg, longer(balls[leg], goes, long), row.hips.x, calm);
+            let mut ball = wider(leg, longer(balls[leg], goes, long, runs), row.hips.x, calm);
             ball += Vec3::new(side(leg) * 0.030, 0.0, [-0.075, 0.025][leg]) * apart;
             let points_out = facing(-side(leg) * [0.30, 0.17][leg] * apart);
             (out.turn[ankle], out.turn[toe]) = (points_out * out.turn[ankle], points_out * out.turn[toe]);
@@ -1368,8 +1372,8 @@ fn past(p: Vec3, at: Vec3, out: Vec3, by: f32) -> f32 {
 }
 
 /// Steps longer than his: along the way one goes everything is further from the middle.
-fn longer(p: Vec3, way: Vec3, long: f32) -> Vec3 {
-    p + way * p.with_y(0.0).dot(way) * (long - 1.0)
+fn longer(p: Vec3, way: Vec3, long: f32, much: f32) -> Vec3 {
+    p + way * (p.with_y(0.0).dot(way) * (long - 1.0) + SET_AHEAD * (much - 1.0).clamp(0.0, 1.2))
 }
 
 /// He stood with his feet together, and our boots are wider than his shoes. `middle`: of his hips.
