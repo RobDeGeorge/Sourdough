@@ -868,6 +868,7 @@ fn stand(
             manner = LIVES;
             lives.lively = area.as_ref().map_or(1.0, |area| area.recipes.moves.slide_lively);
             lives.ease = if switches.on("lives_at_ease") { 1.0 } else { 0.0 };
+            lives.footing = switches.on("feet_find_footing");
             lives.walls = if moment.sliding { [None; 2] } else { [1.0, -1.0].map(|way| wall(&space, &not, feet, Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z * way)) };
             Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
         } else {

@@ -29,6 +29,14 @@ const FOLDS: f32 = 0.27;
 const GIVES: f32 = 0.13;
 /// A step so far down is no place for the other foot of somebody who stands: both stand on the same one.
 const DEEP: f32 = 0.11;
+/// On a slope the lower foot may be so much lower, if the ground goes down to it evenly.
+const DOWNHILL: f32 = 0.26;
+/// And so far down the hips go for it, standing.
+const GIVES_STANDING: f32 = 0.24;
+/// So far an ankle bends for a slope, ahead and aside, in radians: what is left the foot stands on its edge, not in the ground.
+const ANKLE: (f32, f32) = (0.60, 0.30);
+/// From the ball of a foot back to under its heel.
+const SOLE: f32 = 0.17;
 /// How thick a knee is, from the joint to its front.
 const KNEE_DEEP: f32 = 0.075;
 
@@ -361,6 +369,8 @@ struct Standing {
     /// How far it is from where the take has it, and how fast that changes.
     off: (Vec3, Vec3),
     ground: f32,
+    /// Where the ground was asked for it in the picture before.
+    asked: Option<Vec3>,
     lifts: f32,
     /// How far it stands nearer than the take has it, because there is nothing under it there.
     inwards: Vec3,
@@ -423,6 +433,8 @@ pub struct Lives {
     sways: f32,
     /// How much of a person standing at ease there is in it: 1 is as he stood.
     pub ease: f32,
+    /// The feet find their footing on slopes, and hips and feet do not lag behind the ground there.
+    pub footing: bool,
     /// How much one does in a slide (`slide_lively` on the page Movement).
     pub lively: f32,
     /// How far one stands at ease by now, for how long, and on which leg: 1 is the right one.
@@ -441,7 +453,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -694,10 +706,21 @@ impl Lives {
         self.yaw = wrap(self.yaw + left * k);
         let left = wrap(m.yaw - self.yaw);
         self.yaw = wrap(self.yaw + left - left.clamp(-1.5, 1.5));
+        let stood_at = self.base;
         // Up a step the hips follow the feet; in the air they are where one is.
         let k = if first || !m.ground { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / 0.05).exp() };
+        // A slope one goes up evenly is no step: there the hips are never behind.
+        if self.footing && m.ground && !first {
+            self.base += rises(ground(m.feet).1, m.vel * dt);
+        }
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
+        if self.footing && m.ground {
+            // The hips go up or down, and what the feet stand on stays where it is.
+            for foot in &mut self.feet {
+                foot.ground -= self.base - stood_at;
+            }
+        }
 
         // However late he stops, he does not stop in a wall.
         for (at, out) in self.walls.into_iter().flatten() {
@@ -868,10 +891,12 @@ impl Lives {
         let legs = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
 
         // What one can stand on without going down for it: ground, and not a whole step lower.
-        let base = self.base;
+        let (base, footing) = (self.base, self.footing);
         let bears = |p: Vec3| {
             let (high, up) = ground(p);
-            up != Vec3::ZERO && base - high < DEEP
+            // Down a slope the ground comes up again evenly on the way to the middle; down a step it does not.
+            let evenly = if footing { rises(up, m.feet - p).clamp(0.0, DOWNHILL - DEEP) } else { 0.0 };
+            up != Vec3::ZERO && base - high - evenly < DEEP
         };
 
         // Standing for a moment with the feet in each other's way, he sets one right, then the other.
@@ -950,7 +975,13 @@ impl Lives {
             let there = there + foot.inwards;
             // A foot that is down has the height of what it stands on, not of where the take would have it by now: on a stair that is another step.
             // And one that is just being set down takes the height of where it comes down.
-            let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
+            let asks = foot.held.unwrap_or(if slow || footing { there + foot.off.0 } else { there });
+            let under = ground(asks);
+            // Along a slope it goes with the ground at once; only a step takes its time.
+            if footing && m.ground && let Some(last) = foot.asked.filter(|last| last.distance(asks) < 0.6) {
+                foot.ground += rises(under.1, asks - last);
+            }
+            foot.asked = Some(asks);
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
             foot.ground += (high - foot.ground) * (1.0 - (-18.0 * dt).exp());
             let there = there + Vec3::Y * foot.ground;
@@ -982,13 +1013,27 @@ impl Lives {
             let at = at + Vec3::Y * foot.lifts;
             foot.was = at - Vec3::Y * foot.lifts;
             // On a slope the sole lies on it.
+            let mut stands_up = 0.0;
             if down {
-                let up = Vec3::Y.lerp(under.1, 0.8).normalize_or(Vec3::Y);
+                let up = if footing {
+                    // As the sole lies from heel to ball, which on a rock is not how that one point of it faces.
+                    let ahead = facing(out.turn[ankle].to_euler(EulerRot::YXZ).0) * Vec3::NEG_Z;
+                    let heel = ground(at - ahead * SOLE);
+                    let falls = heel.0 - under.0;
+                    let (along, aside) = if under.1 == Vec3::ZERO { (0.0, 0.0) } else { (rises(under.1, ahead), rises(under.1, ahead.cross(Vec3::Y))) };
+                    let along = if heel.1 != Vec3::ZERO && falls.abs() < SOLE * 1.2 && (falls / SOLE + along).abs() < 0.6 { -falls / SOLE } else { along };
+                    let (pitch, roll) = (along.atan().clamp(-ANKLE.0, ANKLE.0), aside.atan().clamp(-ANKLE.1, ANKLE.1));
+                    // What the ankle does not do: the heel would be in the hill.
+                    stands_up = if row.heel[leg] && heel.1 != Vec3::ZERO && falls < SOLE * 1.2 { (falls + pitch.tan() * SOLE).clamp(0.0, 0.10) } else { 0.0 };
+                    (Vec3::Y - ahead * pitch.tan() - ahead.cross(Vec3::Y) * roll.tan()).normalize_or(Vec3::Y)
+                } else {
+                    Vec3::Y.lerp(under.1, 0.8).normalize_or(Vec3::Y)
+                };
                 let lies = Quat::from_rotation_arc(Vec3::Y, up);
                 out.turn[ankle] = lies * out.turn[ankle];
                 out.turn[toe] = lies * out.turn[toe];
             }
-            ankles[leg] = at - out.turn[ankle] * part(ankle, toe);
+            ankles[leg] = at - out.turn[ankle] * part(ankle, toe) + Vec3::Y * stands_up;
         }
         self.touch(m, row.heel);
 
@@ -1002,12 +1047,13 @@ impl Lives {
             (hip.y - ankles[l].y - (reach * reach - aside * aside).sqrt()).max(0.0)
         });
         // And a foot they cannot give enough for is done here: it leaves the ground, and is not dragged along on it.
+        let gives = if footing && slow { GIVES_STANDING } else { GIVES };
         for l in 0..2 {
-            if short[l] > GIVES {
+            if short[l] > gives {
                 (self.feet[l].held, self.feet[l].free) = (None, 0.05);
             }
         }
-        self.sinks = short.into_iter().fold(0.0, f32::max).min(GIVES).max(self.sinks * (-9.0 * dt).exp());
+        self.sinks = short.into_iter().fold(0.0, f32::max).min(gives).max(self.sinks * (-9.0 * dt).exp());
         hips.y -= self.sinks;
 
         // Right under low hips a foot goes along the ground, not through the hip: no knee folds that far.
@@ -1119,6 +1165,11 @@ impl Lives {
         out.turn = out.turn.map(|q| q.normalize());
         out
     }
+}
+
+/// How much higher ground that faces so is, so far on.
+fn rises(up: Vec3, by: Vec3) -> f32 {
+    if up.y > 0.5 { -(up.x * by.x + up.z * by.z) / up.y } else { 0.0 }
 }
 
 /// How far a point is from being so far in front of a wall.
