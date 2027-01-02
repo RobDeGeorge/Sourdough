@@ -214,7 +214,7 @@ impl Ladder {
 /// is, `into`: which way.
 pub fn scales(at: Vec3, into: Vec3, eye: Vec3, high: f32) -> Plan {
     /// So much one goes up between a hand's place and its next.
-    const REACH: f32 = 0.90;
+    const REACH: f32 = 0.80;
     let ladder = Ladder { foot: Vec3::ZERO, knee: Vec3::Y * 3.0, top: Vec3::Y * 6.0, rung: 0.46 };
     let frame = Transform::from_translation(at - Vec3::Y * 0.6).with_rotation(Quat::from_rotation_y((-into.z).atan2(into.x)));
     let mut plan = climbs(frame, &ladder, eye, high, 0.0, &|_| -1e3);
@@ -224,7 +224,7 @@ pub fn scales(at: Vec3, into: Vec3, eye: Vec3, high: f32) -> Plan {
         // The left hand goes with the right foot.
         let t = ((eye.y - at.y) / REACH + (1 - limb) as f32 * 0.5).rem_euclid(1.0);
         // It stays where it is while the body goes by, and then reaches up, a little off the wall.
-        let up = 0.24 + REACH * (smooth(0.60, 1.0, t) - t);
+        let up = 0.30 + REACH * (smooth(0.60, 1.0, t) - t);
         let off = smooth(0.58, 0.72, t) - smooth(0.85, 1.0, t);
         plan.hands[limb] = Some(face + right * side(limb) * 0.19 + Vec3::Y * up - into * (0.03 + 0.06 * off));
         plan.handles[limb] = None;
