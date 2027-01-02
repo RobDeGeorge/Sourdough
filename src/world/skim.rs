@@ -167,7 +167,7 @@ impl Sledge {
         let holds = if borne { up } else { 0.25 * up };
         let gas = ride.gas.clamp(-1.0, 1.0);
         if gas > 0.0 {
-            let most = if ride.burn { feel.burn } else { feel.fast } * gas;
+            let most = if ride.burn { feel.burn.max(feel.fast) } else { feel.fast } * gas;
             // Never held back by gas: what the burner gave runs out by itself.
             ahead += (most - ahead).max(-ahead * 0.5) * near(1.0 / feel.eager) * holds;
         } else if gas < 0.0 {

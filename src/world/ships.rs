@@ -52,7 +52,7 @@ pub static NUMBERS: [Number; 30] = [
     number([14.0, 6.0, 30.0], line(0, "ship_dives_fast", "Under Water in a Hurry", "m/s", 0.5, "The same with Shift. Never slower than without.")),
     number([4.0, 1.5, 10.0], line(0, "ship_heaves", "Up and Down Under Water", "m/s", 0.25, "Straight up and down below the surface. Coming up fast she leaps out.")),
     number([25.0, 8.0, 45.0], line(1, "skimmer_fast", "How Fast She Goes", "m/s", 1.0, "Full gas without Shift.")),
-    number([38.0, 10.0, 65.0], line(1, "skimmer_burn", "How Fast in a Hurry", "m/s", 1.0, "The same with the burner.")),
+    number([38.0, 10.0, 65.0], line(1, "skimmer_burn", "How Fast in a Hurry", "m/s", 1.0, "The same with the burner. Never slower than without.")),
     number([1.24, 0.4, 4.0], turned(line(1, "skimmer_eager", "How Soon She Gets There", TAKES, 0.05, "How long she takes to her full speed. More is quicker off the mark."))),
     number([14.0, 4.0, 40.0], line(1, "skimmer_brakes", "How Hard She Brakes", "m/s²", 1.0, "Holding back while she still goes on. More stops her short.")),
     number([1.9, 0.6, 4.0], line(1, "skimmer_turns", "How Quickly She Turns", SPINS, 0.1, "How quickly her bow comes round when she is slow. At full speed it is less than half of that.")),

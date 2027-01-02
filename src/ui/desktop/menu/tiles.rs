@@ -371,6 +371,10 @@ pub(super) fn paint(
             Fact::Tool | Fact::What => match (menu.items.get(menu.row), fact) {
                 (Some(Item::Tool { name, .. } | Item::Part { name, .. }), Fact::Tool) => name.clone(),
                 (Some(Item::Tool { what, .. }), Fact::What) => what.clone(),
+                // `ui/desktop/moved.rs`: what one sets there is there to be tried at once, and stays.
+                (Some(Item::Part { open: true, name, .. }), Fact::What) if matches!(name.as_str(), "Movement" | "Ships") => {
+                    "What you move here counts at once: F1 closes this page to try it, and opens it again right here. It stays after you close the game.\n\nType a word to look for it here.".into()
+                }
                 (Some(Item::Part { open: true, .. }), Fact::What) => "Type a word to look for it here.".into(),
                 (Some(Item::Part { .. }), Fact::What) => "Enter or a click opens it.".into(),
                 _ => continue,
