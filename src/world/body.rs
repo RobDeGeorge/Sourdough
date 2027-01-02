@@ -653,12 +653,15 @@ fn stand(
             let turn = cabin.frame.rotation * Quat::from_rotation_y(cabin.turned.unwrap_or(0.0));
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
-                let free = eye + turn * Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                let before = Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                // Beside something with a bar, too far off to reach it, they hang: getting off they went on holding what was not there.
+                let off = if cabin.bar.is_some() { smoothly((cabin.head.x.abs() - 0.45) / 0.45) } else { 0.0 };
+                let free = eye + turn * before.lerp(Vec3::new(side(i) * 0.29, -0.79, -0.03), off);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if let Some(steer) = cabin.bar {
-                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes);
+                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes).astride(cabin.sits);
             }
             if cabin.sits < 1.0 {
                 if cabin.turned.is_some() {
@@ -702,6 +705,10 @@ fn stand(
             } else {
                 plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
                 (4, eye, Some(plan))
+            }
+            // After the way in, which has knees of its own: as one sits down they go apart.
+            if cabin.bar.is_none() {
+                plan = plan.round_the_stick(cabin.sits);
             }
         }
         (_, Swim::Yes { .. }) => {
