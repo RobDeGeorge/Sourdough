@@ -1,0 +1,23 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "16",
+  "MINDTIDE_PATIENCE": "3300"
+ },
+ "views": [
+  {
+   "name": "skimmer-armed-own",
+   "route": "tests/routes/uses/skimmer-armed-own.json"
+  },
+  {
+   "name": "skimmer-armed-side",
+   "route": "tests/routes/uses/skimmer-armed-side.json"
+  },
+  {
+   "name": "ship-armed",
+   "route": "tests/routes/uses/ship-armed.json"
+  }
+ ],
+ "as": "routes"
+}
