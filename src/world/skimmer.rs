@@ -84,13 +84,14 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
     let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
     let inner = step(ground(s), near, between_times(0.11, 0.66, k), 0.29);
-    let t = between_times(0.63, 0.91, k);
+    let t = between_times(0.61, 0.93, k);
     let outer = if t == 0.0 {
         step(ground(-s), on_float, between_times(0.0, 0.14, k), 0.12)
     } else {
-        // Over the seat, behind oneself.
-        let bend = Vec3::new(0.0, 1.10, 0.50) * 2.0 - (on_float + far) * 0.5;
-        on_float * (1.0 - t).powi(2) + bend * (2.0 * t * (1.0 - t)) + far * t * t
+        // Over the seat, behind oneself, and down well outside the far board: straight down the shin went through her side.
+        let down = far + Vec3::new(-s * 0.30, 0.60, 0.08);
+        let up = (Vec3::new(0.0, 1.10, 0.40) * 8.0 - on_float - far - down * 3.0) / 3.0;
+        on_float * (1.0 - t).powi(3) + up * (3.0 * t * (1.0 - t).powi(2)) + down * (3.0 * t * t * (1.0 - t)) + far * t.powi(3)
     };
     (eye, if left { [inner, outer] } else { [outer, inner] }, down)
 }
