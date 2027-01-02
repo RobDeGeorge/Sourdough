@@ -4,6 +4,9 @@
 //!
 //! Whoever wants a pane elsewhere, upright at a wall for one, writes a `Plate`.
 
+use avian3d::math::*;
+use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
@@ -13,10 +16,11 @@ use bevy::shader::ShaderRef;
 
 use super::body::{Ends, Stands};
 use super::in_hand::paint;
+use super::lights::{OTHERS, OWN_EYE};
 use super::painted::{Kind, Painted};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::Motion;
+use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
 use crate::player::{MoveMode, Player};
 use crate::state::AppState;
@@ -29,8 +33,10 @@ const COLOUR: LinearRgba = LinearRgba::rgb(0.42, 0.76, 1.0);
 const SHEET: f32 = 0.33;
 /// Until the last piece is gone, in seconds: `GONE` in air_step.wesl.
 const LASTS: f32 = 0.35;
-/// What it throws on legs and ground at its brightest, in lumens, and how far.
-const SHINE: f32 = 900.0;
+/// What it throws on the legs at its brightest, in lumens, and how far. Some 3000 lux on the shins; what is burnt white has 6000.
+const SHINE: f32 = 6000.0;
+/// And on the ground straight below, in the picture's own units, from how high up at most, and how wide, in metres from the middle.
+const BELOW: (f32, f32, f32) = (0.16, 2.6, 1.1);
 const REACH: f32 = 3.0;
 /// The pane leans towards where one goes, at a run by so much.
 const LEANS: f32 = 0.30;
@@ -77,10 +83,15 @@ impl Material for PlateMaterial {
 
 /// One of the panes: how old it is while it is there. Hidden between two jumps; never made anew, so its program is there.
 #[derive(Component)]
-struct Pane(Option<f32>);
+struct Pane(Option<f32>, Entity);
 
 #[derive(Component)]
 struct Shines;
+
+/// The shine on the ground under a pane, and how strong it is at its best: by how high the pane stands. It is drawn and no lamp:
+/// for a lamp all ground changes its shader for three seconds, and pays up to a millisecond (`lamplit.rs`).
+#[derive(Component)]
+struct Pool(f32);
 
 #[derive(Component)]
 struct Band;
@@ -108,10 +119,12 @@ fn set_up(
     let sheet = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(SHEET)));
     for _ in 0..AT_ONCE {
         let look = plates.add(PlateMaterial { colour: COLOUR.to_vec4().with_w(LASTS), kick: Vec4::ZERO });
+        let pool = plates.add(PlateMaterial { colour: COLOUR.to_vec4(), kick: Vec4::new(0.0, 0.0, SHEET, -1.0) });
+        let pool = commands.spawn(((InArea, Layer::People), Name::new("Air_Step_Pool"), Pool(0.0), Mesh3d(sheet.clone()), MeshMaterial3d(pool), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
         commands
-            .spawn(((InArea, Layer::People), Name::new("Air_Step"), Pane(None), Mesh3d(sheet.clone()), MeshMaterial3d(look), Transform::default(), Visibility::Hidden, NotShadowCaster))
-            // A little under it, so that it reaches the ground as well as the shins.
-            .with_child((Shines, PointLight { color: COLOUR.into(), intensity: 0.0, range: REACH, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -0.12, 0.0)));
+            .spawn(((InArea, Layer::People), Name::new("Air_Step"), Pane(None, pool), Mesh3d(sheet.clone()), MeshMaterial3d(look), Transform::default(), Visibility::Hidden, NotShadowCaster))
+            // On the layers of one's own body, which `lamplit.rs` does not count: the ground keeps its shader.
+            .with_child((Shines, RenderLayers::layer(OTHERS).with(OWN_EYE), PointLight { color: COLOUR.into(), intensity: 0.0, range: REACH, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -0.10, 0.0)));
     }
     let metal = painted.add(paint(&area, Kind::Plain, [0.16, 0.17, 0.19], 0.35, 1.0));
     let light = looks.add(StandardMaterial { base_color: Color::BLACK, fog_enabled: false, ..default() });
@@ -156,6 +169,8 @@ fn comes(
     mut asked: MessageReader<Plate>,
     camera: Single<&Transform, (With<crate::player::PlayerCamera>, Without<Pane>)>,
     mut panes: Query<(&mut Pane, &mut Transform, &mut Visibility, &MeshMaterial3d<PlateMaterial>)>,
+    mut pools: Query<(&mut Pool, &mut Transform, &mut Visibility), (Without<Pane>, Without<crate::player::PlayerCamera>)>,
+    (space, body): (SpatialQuery, Single<Entity, With<Player>>),
     mut looks: ResMut<Assets<PlateMaterial>>,
     mut ui: MessageWriter<ToUi>,
     mut count: Local<u32>,
@@ -174,6 +189,16 @@ fn comes(
         if let Some(mut look) = looks.get_mut(&look.0) {
             look.kick = Vec4::new(on_it.x, on_it.z, SHEET, *count as f32);
         }
+        if let Ok((mut pool, mut lies, mut shown)) = pools.get_mut(pane.1) {
+            let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([*body]);
+            let below = space.cast_ray(plate.at.real(), Dir3::NEG_Y, BELOW.1.real(), true, &filter).filter(|h| h.distance > 0.05);
+            shown.set_if_neq(if below.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+            if let Some(hit) = below {
+                let (deep, up) = (hit.distance.f32(), hit.normal.f32());
+                pool.0 = BELOW.0 * (1.0 - deep / BELOW.1);
+                *lies = Transform { translation: plate.at - Vec3::Y * deep + up * 0.03, rotation: Quat::from_rotation_arc(Vec3::Y, up), scale: Vec3::splat(BELOW.2 / SHEET) };
+            }
+        }
         ui.write(ToUi::Sound { what: "air_step", gain: 0.6, way: [0.0, -1.4, 0.0] });
     }
 }
@@ -187,6 +212,7 @@ fn shines(age: f32) -> f32 {
 fn goes(
     time: Res<Time>,
     mut panes: Query<(&mut Pane, &mut Visibility, &MeshMaterial3d<PlateMaterial>, &Children)>,
+    mut pools: Query<(&Pool, &mut Visibility, &MeshMaterial3d<PlateMaterial>), Without<Pane>>,
     mut looks: ResMut<Assets<PlateMaterial>>,
     mut lights: Query<&mut PointLight, With<Shines>>,
 ) {
@@ -199,6 +225,14 @@ fn goes(
         }
         if let Some(mut look) = looks.get_mut(&look.0) {
             look.colour.w = age;
+        }
+        if let Ok((pool, mut shown, look)) = pools.get_mut(pane.1) {
+            if let Some(mut look) = looks.get_mut(&look.0) {
+                look.kick.x = pool.0 * shines(age);
+            }
+            if pane.0.is_none() {
+                shown.set_if_neq(Visibility::Hidden);
+            }
         }
         for child in children {
             if let Ok(mut light) = lights.get_mut(*child) {

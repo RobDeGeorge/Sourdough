@@ -32,6 +32,11 @@ fn beyond(p: vec2<f32>, half: f32) -> f32 {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let age = plate.colour.w;
+    if plate.kick.w < 0.0 {
+        // What it throws on the ground below: `Pool` in air_step.rs, which also says how much of it is left.
+        let r = clamp(length(in.uv - 0.5) * 2.0, 0.0, 1.0);
+        return vec4<f32>(plate.colour.rgb * plate.kick.x * (1.0 - r * r) * (1.0 - r * r) / (1.0 + 7.0 * r * r), 0.0);
+    }
     let broken = clamp((age - BREAKS) / (GONE - BREAKS), 0.0, 1.0);
     // The pieces drift apart a little.
     let p = (in.uv - 0.5) * 2.0 * plate.kick.z / (1.0 + 0.22 * broken);
@@ -66,9 +71,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let ripple = exp(-pow((far - wave) / 0.018, 2.0)) * step(0.0, wave) * exp(-far * 4.0);
     let sole = exp(-far * far / 0.006) * (1.0 - smoothstep(0.04, 0.16, age));
 
-    let light = inside * piece * (0.10 + 0.9 * ripple + 0.55 * sole + 0.10 * late) + rim * piece * 1.5 + halo * 0.20 + inside * crack * 0.7;
+    let light = inside * piece * (0.14 + 0.9 * ripple + 0.55 * sole + 0.10 * late) + rim * piece * 1.9 + halo * 0.20 + inside * crack * 0.7;
     let strength = light * whole * stays;
-    let veil = inside * piece * 0.10 * whole * stays;
+    let veil = inside * piece * 0.16 * whole * stays;
     // The brightest of it goes towards white.
     let colour = mix(plate.colour.rgb, vec3<f32>(1.0), clamp(strength * 0.35, 0.0, 0.6));
     return vec4<f32>(colour * strength, veil);
