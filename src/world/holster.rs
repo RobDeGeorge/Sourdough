@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use super::body::{Figure, Stands};
 use super::calm::{Calm, Follows};
 use super::clearance::Bulk;
-use super::gait::{ARMS, HEAD, HIPS, Places, Pose as Body};
+use super::gait::{ARMS, CHEST, HEAD, HIPS, Places, Pose as Body};
 use super::holds::{self, Held, Near, Trunk, Way};
 use super::in_hand::{Carried, Place, free};
 use super::swing::Pose as At;
@@ -22,6 +22,10 @@ pub struct OnBody {
     near: Option<Trunk>,
     /// How much further out each thing lies on the clothes of whoever one is now.
     fits: Vec<(&'static str, f32)>,
+    /// How far further out each is held, for the chest of whoever one is now.
+    rests: Vec<(&'static str, Vec3)>,
+    /// From the chest to the right shoulder, standing straight.
+    joint: Vec3,
     /// The whole body, as `near`, and how thick it is.
     body: Option<Body>,
     /// Both as they are in this one and were in the two before, this one last, and how long each took.
@@ -84,7 +88,7 @@ impl OnBody {
     /// Where the right shoulder is, as an eye sees it that looks like this.
     pub fn shoulder(&self, look: Quat) -> Vec3 {
         let turned = level(look).inverse() * look;
-        self.body.as_ref().map_or(holds::SHOULDER, |b| turned.inverse() * b.at[ARMS[1][1]])
+        self.body.as_ref().map_or(holds::SHOULDER, |b| turned.inverse() * holds::shoulder(b, self.joint))
     }
 
     pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform, dt: f32) {
@@ -127,11 +131,11 @@ impl OnBody {
     }
 
     /// Where the eyes of the body are, which is seen from `outside`, against the one that looks.
-    pub fn sinks(&mut self, outside: bool, body: &Body, rest: &Places, eyes: Vec3, eye: &Transform, dt: f32) {
+    pub fn sinks(&mut self, outside: bool, close: bool, body: &Body, rest: &Places, eyes: Vec3, eye: &Transform, dt: f32) {
         let to = if outside { (body.at[HEAD] + body.turn[HEAD] * (eyes - rest[HEAD]) - eye.translation).clamp_length_max(0.35) } else { Vec3::ZERO };
         let much = 1.0 - (-12.0 * dt).exp();
         self.low = self.low.lerp(to, much);
-        let held = self.hand.filter(|_| outside).filter(|n| holds::of(n).is_some_and(|it| it.outside.is_some()));
+        let held = self.hand.filter(|_| outside).filter(|n| holds::of(n).and_then(|it| it.outside).is_some_and(|o| close || o.swings == 0.0));
         self.turned = held.and_then(holds::of).and_then(|it| it.outside).map_or(0.0, |h| h.turned);
         // What was at the shoulder last is that until it has left it.
         self.shoulders = held.or(self.shoulders);
@@ -175,6 +179,12 @@ impl OnBody {
         self.fits.iter().find(|f| f.0 == name).map_or(0.0, |f| f.1)
     }
 
+    /// How far what is in the hand is held further out for a broad chest, in the world's directions. At the shoulder, as others see a gun, that is
+    /// seen to already.
+    pub fn off_chest(&self, name: &str, look: Quat) -> Vec3 {
+        self.rests.iter().find(|r| r.0 == name).map_or(Vec3::ZERO, |r| level(look) * r.1 * (1.0 - self.at_shoulder))
+    }
+
     /// Home and way of a thing, as an eye sees them that looks like this. None while there is no body, or the thing has no place on it.
     pub fn way(&self, name: &str, look: Quat) -> Option<(&'static Held, Way)> {
         let it = holds::of(name)?;
@@ -207,6 +217,22 @@ impl OnBody {
         Transform { translation: home.at + self.eye.rotation * by, rotation: home.turn, scale: Vec3::ONE }
     }
 
+    /// What an arm that hangs free has to keep off: the balls of all that is seen on hip and back, on a body held like this.
+    /// Made calm a thing does not hang where the bare bones would have it: then it is where one sees it, by the eye as it is now.
+    pub fn gear(&self, trunk: &Trunk, eye: &Transform) -> Vec<(Vec3, f32)> {
+        if self.packed {
+            return vec![];
+        }
+        let back = level(eye.rotation).inverse();
+        let calm = self.near.filter(|_| self.follows.is_some()).map(|near| near.seen(-(back * eye.translation), back));
+        let home = |it: &Held, name: &str| calm.as_ref().map_or_else(|| it.way(trunk, self.fit(name))[0], |calm| {
+            let at = self.hangs(it, calm, name);
+            At { at: at.translation, turn: at.rotation }
+        });
+        let worn = self.last.iter().filter(|n| self.hand != Some(**n) && (self.out.contains(n) || holds::of(n).is_some_and(|it| it.pouch)));
+        worn.filter_map(|n| Some((*n, holds::of(n)?))).flat_map(|(name, it)| it.worn(home(it, name))).collect()
+    }
+
     /// It hangs there for all to see.
     pub fn shows(&self, name: &str) -> bool {
         self.drawn.is_some() && !self.packed && (self.out.contains(&name) || in_a_pouch(name))
@@ -237,6 +263,8 @@ fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried
         return;
     }
     on.bulk = figure.bulk.clone();
+    on.joint = figure.joints[ARMS[1][1]] - figure.joints[CHEST];
+    on.rests = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.rests(super::draw::manner(t.name).rest, &figure.bulk, &figure.joints, figure.eyes)))).collect();
     on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
 }
 
@@ -304,5 +332,40 @@ mod tests {
         assert_eq!(on.out, ["Axe", "Laser_Rifle", "Portal_Gun"]);
         on.order(&all[..1], None, 2);
         assert_eq!(on.out, ["Axe"]);
+    }
+
+    /// At a run the thigh swings and the gun hardly does: an arm keeps off the gun one sees.
+    #[test]
+    fn an_arm_keeps_off_what_hangs_there_where_it_is_seen() {
+        for turned in [0.0, 1.2] {
+            let look = Quat::from_rotation_y(turned);
+            let mut on = OnBody { follows: Some(Follows::default()), ..default() };
+            on.order(&["Portal_Gun"], None, 2);
+            let it = holds::of("Portal_Gun").unwrap();
+            let still = Body { at: [Vec3::ZERO; 27], turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+            let dt = 1.0 / 120.0;
+            let mut apart = 0.0f32;
+            for i in 0..360 {
+                let t = i as f32 * dt;
+                let eye = Transform { translation: Vec3::new(3.0, 1.62, 0.0) + look * Vec3::NEG_Z * 4.0 * t, rotation: look, scale: Vec3::ONE };
+                let swing = look * Quat::from_rotation_x((t * std::f32::consts::TAU * 1.4).sin() * 0.7);
+                let raw = Trunk { chest: (eye.translation, look), hips: (eye.translation, look), thigh: (eye.translation, swing) };
+                let gear = on.gear(&raw, &eye);
+                on.tell(raw, &Body { at: still.at.map(|_| eye.translation), turn: still.turn.map(|_| look), ..still }, &eye, dt);
+                if i > 180 {
+                    let seen: Vec<_> = it.balls({
+                        let at = on.hangs(it, &on.drawn.unwrap(), "Portal_Gun");
+                        At { at: at.translation, turn: at.rotation }
+                    }).collect();
+                    let bare: Vec<_> = it.balls(it.way(&raw, on.fit("Portal_Gun"))[0]).collect();
+                    assert_eq!(gear.len(), seen.len());
+                    for ((a, b), c) in gear.iter().zip(&seen).zip(&bare) {
+                        assert!(a.0.distance(b.0) < 0.01, "{i}: the arm keeps off a place {:.3} away", a.0.distance(b.0));
+                        apart = apart.max(c.0.distance(b.0));
+                    }
+                }
+            }
+            assert!(apart > 0.10, "the bare bones would have done as well: {apart}");
+        }
     }
 }
