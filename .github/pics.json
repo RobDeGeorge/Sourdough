@@ -1,0 +1,42 @@
+{
+ "area": "twinmoon_cove",
+ "env": {
+  "MINDTIDE_BLIND": "1",
+  "MINDTIDE_PATIENCE": "1500"
+ },
+ "views": [
+  {
+   "name": "pines0",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines1",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines2",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines3",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines4",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines5",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines6",
+   "route": "tests/routes/cove_ship_trees.json"
+  },
+  {
+   "name": "pines7",
+   "route": "tests/routes/cove_ship_trees.json"
+  }
+ ],
+ "as": "routes"
+}
