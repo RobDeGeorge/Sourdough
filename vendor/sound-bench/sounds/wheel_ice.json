@@ -1,0 +1,55 @@
+{
+  "name": "Ice comes to the front",
+  "about": "Two thin glasses, a fifth apart.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how large it is"
+    }
+  ],
+  "knobs": {
+    "level": -6,
+    "hold": 0.7,
+    "vary_pitch": 0.3,
+    "vary_level": 1.5,
+    "vary_time": 0.05,
+    "room.level": 0,
+    "out.low_cut": 70,
+    "1.kind": "struck",
+    "1.level": -7,
+    "1.material": 1.0,
+    "1.pitch": 880,
+    "1.ring": 0.75,
+    "1.bright": 0.45,
+    "2.kind": "struck",
+    "2.level": -16,
+    "2.material": 1.0,
+    "2.pitch": 1320.0,
+    "2.ring": 0.5249999999999999,
+    "2.bright": 0.45,
+    "2.delay": 0.012,
+    "3.kind": "sparks",
+    "3.level": -17,
+    "3.pitch": 5200,
+    "3.scatter": 8,
+    "3.color": 0.4,
+    "3.rate": 20,
+    "3.spark": 0.03,
+    "3.spread": 0.6,
+    "3.delay": 0.03,
+    "3.attack": 0.02,
+    "3.stay": 0.06,
+    "3.decay": 0.4
+  },
+  "routes": [
+    {
+      "from": "chance",
+      "to": "1.level",
+      "by": 0.04
+    }
+  ]
+}
