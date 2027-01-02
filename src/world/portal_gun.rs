@@ -11,6 +11,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::hearing::{heard, of_a_gun};
+use super::holster::Pouch;
 use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, keep, pieces};
 use super::loose::Loose;
 use super::origin::Origin;
@@ -29,6 +30,8 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 const FILE: &str = "things/portal-gun.glb";
+/// What it is kept in on the leg: `models/holster.py`, in the gun's own axes.
+const HOLSTER: &str = "things/holster.glb";
 /// Where it lies until the laboratory has a stand for it, from the middle of the workshop's round.
 const LIES: Vec2 = Vec2::new(POST.x - 0.6, POST.y - 1.3);
 /// How high its grip hangs over that stand.
@@ -95,6 +98,15 @@ struct Bolt {
 }
 
 #[derive(Resource)]
+struct Leather(Handle<Gltf>);
+
+/// The holster's strap is there twice: over the gun, and open as soon as the hand goes there.
+#[derive(Component)]
+struct Strap {
+    shut: bool,
+}
+
+#[derive(Resource)]
 struct Light {
     ball: Handle<Mesh>,
     looks: [Handle<StandardMaterial>; 2],
@@ -107,6 +119,8 @@ impl Plugin for PortalGunPlugin {
         keep::<Gun>(app);
         app.add_systems(PreUpdate, move_along);
         app.add_systems(OnEnter(AppState::Building), send_for)
+            .add_systems(Update, sew.run_if(resource_exists::<Leather>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, buckles.after(super::in_hand::Shows).in_set(crate::state::Playing))
             .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, (wield.in_set(super::in_hand::Holds), from_the_barrel.after(super::apart::keep), fly, closes, heard_going).chain().after(CameraSystems).in_set(crate::state::Playing))
             .add_systems(FixedUpdate, things_go_through.in_set(crate::state::Playing));
@@ -115,8 +129,43 @@ impl Plugin for PortalGunPlugin {
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     commands.remove_resource::<Coming>();
+    commands.remove_resource::<Leather>();
     if area.def.tiles && switches.on("portals") {
         commands.insert_resource(Coming(assets.load(FILE)));
+        if switches.on("holster") {
+            commands.insert_resource(Leather(assets.load(HOLSTER)));
+        }
+    }
+}
+
+fn sew(
+    mut commands: Commands,
+    coming: Res<Leather>,
+    assets: Res<AssetServer>,
+    area: Res<CurrentArea>,
+    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
+        return;
+    }
+    let Some(gltf) = gltfs.get(&coming.0) else { return };
+    commands.remove_resource::<Leather>();
+    let paints = super::yard::paints(HOLSTER, gltf, &assets, &looks, &mut painted, &area);
+    let holds = commands.spawn(((InArea, Layer::People), Name::new("Holster"), Switch::new("holster"), Pouch("Portal_Gun"), Transform::default(), Visibility::Hidden)).id();
+    for (name, shape, paint, at) in pieces(gltf, &paints, &nodes, &shapes) {
+        let mut part = commands.spawn((Name::new("Holster_Part"), Visibility::Inherited, Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
+        if name != "Holster" {
+            part.insert(Strap { shut: name == "Holster_Shut" });
+        }
+    }
+}
+
+fn buckles(mode: Single<&MoveMode, With<Player>>, guns: Query<&Carried, With<Gun>>, mut straps: Query<(&Strap, &mut Visibility)>) {
+    // Whoever sits or rides has it in there, though it counts as in the hand.
+    let hangs = guns.iter().any(|gun| gun.place != Place::Hand || !super::in_hand::free(**mode));
+    for (strap, mut seen) in &mut straps {
+        seen.set_if_neq(if strap.shut == hangs { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 

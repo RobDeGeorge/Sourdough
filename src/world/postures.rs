@@ -107,6 +107,14 @@ impl Plan {
         self
     }
 
+    /// In a seat with a stick before it, `much` from 0 to 1 already: the knees are apart, and the arm comes down between them.
+    pub fn round_the_stick(mut self, much: f32) -> Self {
+        for leg in 0..2 {
+            self.knees[leg] = self.knees[leg].lerp(self.turn * Vec3::new(side(leg) * 0.9, 0.45, -1.0), much);
+        }
+        self
+    }
+
     /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
     /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
     /// view stays, and the shoulders come as far ahead as they can beneath it.

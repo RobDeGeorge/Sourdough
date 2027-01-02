@@ -751,10 +751,11 @@ fn stand(
                     // On her floor the feet lie flat, and only on the pedals do the toes come up.
                     plan.soles = [turn * Quat::from_rotation_x(0.35 * cabin.sits); 2];
                 }
-                (8, eye, Some(plan))
+                // After the way in, which has knees of its own: as one sits down they go apart.
+                (8, eye, Some(if cabin.bar.is_none() { plan.round_the_stick(cabin.sits) } else { plan }))
             } else {
                 plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
-                (4, eye, Some(plan))
+                (4, eye, Some(if cabin.bar.is_none() { plan.round_the_stick(1.0) } else { plan }))
             }
         }
         (_, Swim::Yes { .. }) => {
