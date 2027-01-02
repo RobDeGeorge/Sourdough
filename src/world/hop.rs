@@ -140,7 +140,8 @@ impl Plugin for HopPlugin {
                     .after(super::in_hand::Shows)
                     .in_set(crate::state::Playing)
                     .run_if(resource_exists::<Kit>.and_then(matters)),
-            );
+            )
+            .add_systems(Update, draws_shut.in_set(crate::state::Playing).run_if(resource_exists::<Kit>));
     }
 }
 
@@ -184,10 +185,10 @@ fn set_up(
         paint.base.emissive = paint.base.emissive * GLOW;
         glows.push((its.clone(), paint.base.emissive));
     }
-    let (pouch, parts): (Vec<_>, Vec<_>) = pieces(gltf, &paints, &nodes, &shapes).into_iter().partition(|p| p.0 == "Hop_Pouch");
+    let (pouch, parts): (Vec<_>, Vec<_>) = pieces(gltf, &paints, &nodes, &shapes).into_iter().partition(|p| p.0.starts_with("Hop_Pouch"));
     let holds = commands.spawn(((InArea, Layer::People), Name::new("Hop_Pouch"), Switch::new("hop_glass"), Pouch(NAME), Transform::default(), Visibility::Hidden)).id();
-    for (_, shape, paint, at) in pouch {
-        commands.spawn((Name::new("Hop_Pouch_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
+    for (name, shape, paint, at) in pouch {
+        commands.spawn((Name::new("Hop_Pouch_Part"), Mouth { shut: name == "Hop_Pouch_Shut" }, Visibility::Inherited, Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
     }
     // It has no place before the laboratory stands.
     let glass = commands
@@ -204,6 +205,19 @@ fn set_up(
         .id();
     dress(&mut commands, glass, &parts);
     commands.insert_resource(Kit { parts, round: meshes.add(Sphere::new(1.0)) });
+}
+
+/// The pouch is there twice: open, with the glass in it, and drawn shut while it is out.
+#[derive(Component)]
+struct Mouth {
+    shut: bool,
+}
+
+fn draws_shut(glass: Query<&Carried, With<Glass>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
+    let out = glass.iter().any(|g| g.place == Place::Hand);
+    for (mouth, mut seen) in &mut mouths {
+        seen.set_if_neq(if mouth.shut == out { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 fn dress(commands: &mut Commands, whole: Entity, parts: &[(String, Handle<Mesh>, Handle<Painted>, Transform)]) {
