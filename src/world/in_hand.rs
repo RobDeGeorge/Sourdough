@@ -28,7 +28,9 @@ use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{Motion, met_by_blows};
+use crate::player::moves::Moves;
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
+use crate::player::swim::Swim;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -395,7 +397,7 @@ fn show(mode: Single<&MoveMode, With<Player>>, (on, switches): (Res<OnBody>, Res
     for (tool, mut seen) in &mut tools {
         let shown = match tool.place {
             Place::Rack => tool.rack.is_some(),
-            // In its pouch it is not seen until the hand has it.
+            // What comes out of the bag is not seen until the hand has it.
             Place::Hand if free => tool.draw.hand().is_none() || !tool.draw.goes_round() || on.waits(tool.name),
             _ => worn && on.shows(tool.name),
         };
@@ -487,23 +489,33 @@ impl Wanted {
 fn change(
     time: Res<Time>,
     (switches, feel, on, apart): (Res<Switches>, Option<Res<Feel>>, Res<OnBody>, Res<Apart>),
-    mode: Single<&MoveMode, With<Player>>,
+    me: Single<(&MoveMode, Option<&Moves>, Option<&Motion>, Option<&Swim>), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
     mut wanted: ResMut<Wanted>,
-    mut was_free: Local<bool>,
+    (mut was_free, mut away): (Local<bool>, Local<bool>),
     mut ui: MessageWriter<ToUi>,
 ) {
     const AT_ONCE: f32 = 1e3;
-    let free = free(**mode);
+    /// So much faster it goes away with an edge in the other hand.
+    const AWAY: f32 = 3.0;
+    /// At a run one is up in half a second: the hands are free at once.
+    const AWAY_UP: f32 = 9.0;
+    let (mode, moves, motion, swim) = *me;
+    let free = free(*mode);
+    // Whoever hangs from an edge, or gets up over a high one, needs both hands: what one holds goes on the back, and comes again as soon as one stands, swims or flies (note 175).
+    let hangs_on = moves.is_some_and(|m| m.both_hands()) && switches.on("both_hands_hang");
+    let falls = matches!(mode, MoveMode::Walk) && matches!(swim, None | Some(Swim::No)) && motion.is_some_and(|m| m.ground.is_none());
+    *away = free && (hangs_on || *away && (falls || moves.is_some_and(|m| m.busy())));
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
     let quick = feel.map_or(1.0, |f| f.get("hands.quick", 1.0));
-    let mut dt = if slowly { time.delta_secs() * quick } else { AT_ONCE };
+    let mut dt = if slowly { time.delta_secs() * quick * if !*away { 1.0 } else if moves.is_some_and(|m| m.hanging()) { AWAY } else { AWAY_UP } } else { AT_ONCE };
     let hand = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
     if wanted.adopt(hand) {
         tools.iter_mut().for_each(|(mut t, _)| t.draw = Draw::default());
     }
+    let one = wanted.one.filter(|_| !*away);
     let peg = |t: &Carried| {
         let (rack, back) = (t.rack?, camera.rotation.inverse());
         Some(Off::between(manner(t.name).rest, Pose { at: back * (rack.translation - camera.translation), turn: back * rack.rotation }))
@@ -513,7 +525,7 @@ fn change(
     let goes_round = slowly && switches.on("things_on_body");
     let inside = |at: Vec3, round: f32| on.inside(at, round, camera.rotation);
     let near = Near { inside: &inside, shoulder: on.shoulder(camera.rotation) };
-    let lift = |name: &str, held: Vec3| camera.rotation.inverse() * on.sunk + if switches.on("hands_clear") { apart.lifts(name, held, camera.rotation) } else { Vec3::ZERO };
+    let lift = |name: &str, held: Vec3| camera.rotation.inverse() * (on.sunk + on.off_chest(name, camera.rotation)) + if switches.on("hands_clear") { apart.lifts(name, held, camera.rotation) } else { Vec3::ZERO };
     // The empty hand hangs at one's side, or is where it has just let go of something.
     let mut from = HANGS;
     let mut heard = |name: &str, up: bool| {
@@ -525,7 +537,7 @@ fn change(
     if let Some((mut tool, mut at)) = tools.iter_mut().find(|(t, _)| t.place == Place::Hand) {
         let tool = &mut *tool;
         let m = manner(tool.name);
-        if wanted.one == Some(tool.one) {
+        if one == Some(tool.one) {
             if tool.draw.goes() && tool.draw.goes_round() && let Some((it, _)) = round(tool.name) {
                 tool.draw.back_round(it);
             } else if tool.draw.goes() {
@@ -564,7 +576,7 @@ fn change(
         }
         wanted.was = None;
     }
-    let Some(one) = wanted.one else { return };
+    let Some(one) = one else { return };
     let Some((mut tool, _)) = tools.iter_mut().find(|(t, _)| t.one == one) else {
         wanted.one = None;
         return;
@@ -945,6 +957,48 @@ mod tests {
         ask(&mut app, "Hammer");
         run(&mut app, 0.5);
         assert_eq!(hand(&mut app), None);
+    }
+
+    /// Note 175: one hung by the left hand with the sword in the right.
+    #[test]
+    fn whoever_hangs_from_an_edge_has_both_hands_free_and_gets_the_thing_back_on_top() {
+        for name in ["Sword", "Laser_Rifle", "Spell_Book"] {
+            let mut app = armoury(&[name]);
+            app.insert_resource(Switches::with(&["draw_things", "both_hands_hang"]));
+            let world = app.world_mut();
+            let me = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
+            app.world_mut().entity_mut(me).insert((Moves::default(), Motion { ground: Some(Vec3::Y), ..Motion::standing_at(Vec3::ZERO) }));
+            ask(&mut app, name);
+            run(&mut app, 1.0);
+            assert_eq!(hand(&mut app), Some((name, true)));
+            app.world_mut().entity_mut(me).insert((Moves::at_an_edge(), Motion { ground: None, ..Motion::standing_at(Vec3::ZERO) }));
+            run(&mut app, 0.3);
+            assert_eq!(hand(&mut app), None, "{name} is still in the hand");
+            // Off it again and in the air: not yet.
+            app.world_mut().entity_mut(me).insert(Moves::default());
+            run(&mut app, 0.5);
+            assert_eq!(hand(&mut app), None, "{name} came in the air");
+            app.world_mut().entity_mut(me).insert(Motion { ground: Some(Vec3::Y), ..Motion::standing_at(Vec3::ZERO) });
+            run(&mut app, 1.0);
+            assert_eq!(hand(&mut app), Some((name, true)), "{name} did not come back");
+            // Straight up over a high edge at a run it is away within a tenth of a second or so; over a crate one keeps it.
+            for (high, keeps) in [(2.0, false), (0.9, true)] {
+                app.world_mut().entity_mut(me).insert(Moves::getting_up(high));
+                run(&mut app, 0.15);
+                assert_eq!(hand(&mut app).is_some(), keeps, "{name} at {high} m");
+                app.world_mut().entity_mut(me).insert(Moves::default());
+                run(&mut app, 1.0);
+            }
+            // Let go over deep water, or flying off: there is no ground in either, and it is back all the same.
+            for (mode, swim) in [(MoveMode::Walk, Swim::Yes { under: true, ledge: false, asked: 0.0 }), (MoveMode::Fly, Swim::No)] {
+                app.world_mut().entity_mut(me).insert((Moves::at_an_edge(), MoveMode::Walk, Swim::No, Motion { ground: None, ..Motion::standing_at(Vec3::ZERO) }));
+                run(&mut app, 0.3);
+                assert_eq!(hand(&mut app), None, "{name} is still in the hand");
+                app.world_mut().entity_mut(me).insert((Moves::default(), mode, swim));
+                run(&mut app, 1.0);
+                assert_eq!(hand(&mut app), Some((name, true)), "{name} stayed on the back: {mode:?}");
+            }
+        }
     }
 
     #[test]

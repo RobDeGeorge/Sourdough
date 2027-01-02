@@ -111,7 +111,7 @@ impl Plugin for HudPlugin {
     }
 }
 
-fn setup(mut commands: Commands) {
+pub(super) fn setup(mut commands: Commands) {
     commands.spawn((
         GlobalZIndex(15),
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
