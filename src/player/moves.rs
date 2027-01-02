@@ -433,9 +433,25 @@ impl Moves {
         }
     }
 
+    /// Whether what one does takes both hands: hanging from an edge, and getting up on one that is higher than the chest.
+    pub fn both_hands(&self) -> bool {
+        match self.doing {
+            Doing::Hangs { .. } => true,
+            Doing::Over { from, edge, past: false, .. } => edge.y - from.y > 1.3,
+            _ => false,
+        }
+    }
+
     /// Whether one hangs by the hands.
     pub fn hanging(&self) -> bool {
         matches!(self.doing, Doing::Hangs { .. })
+    }
+
+    /// In the middle of getting up over an edge so high.
+    #[cfg(test)]
+    pub fn getting_up(high: f32) -> Self {
+        let to = Vec3::new(0.0, high, -0.5);
+        Self { doing: Doing::Over { from: Vec3::ZERO, by: Vec3::Y * high, to, done: 0.0, takes: 0.45, then: Vec3::ZERO, edge: Vec3::Y * high, past: false, quick: true }, ..default() }
     }
 
     #[cfg(test)]
