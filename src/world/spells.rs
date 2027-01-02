@@ -422,13 +422,20 @@ fn lay_ring(
     if !shows {
         return;
     }
-    *at = Transform { translation: book.translation, rotation: book.rotation * turn_of().inverse(), scale: Vec3::ONE };
-    let page = Transform::from_rotation(turn_of()) * on_page();
-    // Before a wall book and hand come back to the body: the palm and the eye are elsewhere from the book then. Else as they are held, for
-    // the ring is not to swing with every sway of the book.
-    let from_it = |p: Vec3| at.rotation.inverse() * (camera.transform_point(p) - at.translation);
-    let (palm, eye) = ((PALM - HELD).lerp(from_it(PALM + apart.palm()), apart.near()), (-HELD).lerp(from_it(Vec3::ZERO), apart.near()));
+    *at = hangs(book, &camera, apart.near());
+    // Where the book is from it, and its sign: under the ring, or nearer to the body than that.
+    let back = at.rotation.inverse();
+    let page = Transform { translation: back * (book.translation - at.translation), rotation: back * book.rotation, scale: Vec3::ONE } * on_page();
+    let (palm, eye) = (PALM + apart.palm() - HELD, -HELD);
     spell_wheel::lay(&wheel, pages(&switches), (page, palm, eye, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
+}
+
+/// Where the ring hangs: on the book. Before a wall the book is drawn in (`apart.rs`), and with it the ring would stand round one's head: so
+/// it stays where the book was for the eye, and `spell_wheel::nearer` keeps it out of the wall.
+fn hangs(book: &Transform, camera: &Transform, drawn_in: f32) -> Transform {
+    let k = (drawn_in * 4.0).min(1.0);
+    let (at, turn) = (book.translation, book.rotation * turn_of().inverse());
+    Transform { translation: at.lerp(camera.transform_point(HELD), k), rotation: turn.slerp(camera.rotation, k), scale: Vec3::ONE }
 }
 
 /// No ring any more, at once: the signs are on their pages, and the hand turns the view again.
@@ -864,6 +871,20 @@ mod tests {
         assert!(wheel.busy() && book.lifted > 0.0);
         put_back(&mut book, &mut wheel, &mut intent);
         assert!(!wheel.busy() && !wheel.seen() && book.lifted == 0.0 && intent.lent.is_none());
+    }
+
+    /// Before a wall one chooses as anywhere: the ring stays before the eye while the book goes to the body; and in the open it hangs on the book.
+    #[test]
+    fn the_ring_stays_where_it_is_seen() {
+        let camera = Transform::from_xyz(3.0, 2.0, 1.0).with_rotation(Quat::from_euler(EulerRot::YXZ, 0.7, -0.5, 0.0));
+        let held = Transform { translation: camera.transform_point(HELD), rotation: camera.rotation * turn_of(), scale: Vec3::ONE };
+        let close = Transform { translation: camera.transform_point(Vec3::new(-0.16, -0.32, -0.15)), ..held };
+        let sways = Transform { translation: held.translation + Vec3::X * 0.02, ..held };
+        assert!(hangs(&close, &camera, 1.0).translation.distance(held.translation) < 1e-4);
+        assert_eq!(hangs(&sways, &camera, 0.0).translation, sways.translation);
+        for book in [held, close] {
+            assert!(hangs(&book, &camera, 1.0).rotation.angle_between(camera.rotation) < 1e-3);
+        }
     }
 
     #[test]
