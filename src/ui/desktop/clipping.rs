@@ -505,6 +505,88 @@ fn nothing_new_comes_through_the_clothes() {
     assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
 }
 
+/// Note 169: whoever rides the Skimmer, in whatever they wear, has their legs beside her hull and on her boards, not in them.
+#[test]
+fn the_riders_legs_are_outside_the_skimmer() {
+    use crate::world::skimmer::{getting_on, inside, rider};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let (mut sits, mut gets) = (vec![], vec![]);
+    for who in people() {
+        for (legs, feet) in [("oilskin_trousers", "sea_boots"), ("work_trousers", "sea_boots"), ("work_trousers", "laced_boots")] {
+            let mut who = who.clone();
+            (who.top.is, who.legs.is, who.feet.is) = ("gansey".into(), legs.into(), feet.into());
+            let (cloth, rest, eyes, _, _) = dressed(&kit, &wardrobe, &who);
+            let worst = |pose: &Pose| {
+                let worn = cloth.iter().filter(|c| c.name.starts_with("Bottom") || c.name.starts_with("Feet"));
+                worn.flat_map(|c| c.bent(pose, &rest).0.into_iter().enumerate().map(move |(i, p)| (inside(p), p, c.name, c.bone(i))))
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .unwrap()
+            };
+            let tell = |(deep, at, piece, bone): (f32, Vec3, &str, usize), how: String| (deep, format!("{} {piece} {how}: {:.1} cm at {at:.2}, {}", who.name, deep * 100.0, crate::world::gait::BONES[bone]));
+            for whole in [true, false] {
+                for share in [-1.0, 0.0, 1.0] {
+                    sits.push(tell(worst(&rider(share, whole, &rest, eyes).0), format!("{} bar {share}", if whole { "from outside" } else { "own eyes" })));
+                }
+            }
+            for left in [true, false] {
+                gets.extend((0..=20).map(|i| i as f32 / 20.0).map(|k| tell(worst(&getting_on(left, k, &rest, eyes)), format!("getting on {left} {k}"))));
+            }
+        }
+    }
+    let rows = |all: &mut Vec<(f32, String)>| { all.sort_by(|a, b| b.0.total_cmp(&a.0)); all.iter().take(8).map(|r| r.1.clone()).collect::<Vec<_>>().join("; ") };
+    let (sat, got) = (rows(&mut sits), rows(&mut gets));
+    assert!(sits[0].0 < 0.01 && gets[0].0 < 0.05, "in the seat: {sat} | GETTING ON: {got}");
+}
+
+/// Note 169, in the big ship: the arm at her stick went straight through the thigh, for the stick stood further off than an arm is long.
+#[test]
+fn the_pilots_arms_are_outside_the_legs() {
+    use crate::world::gait::ARMS;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    // Fore-arm to trousers, fist to jersey, stick to jersey, stick to trousers; and how long the right arm is.
+    let mut all: BTreeMap<String, ([(f32, String); 4], f32)> = BTreeMap::new();
+    let arms: Vec<usize> = ARMS.into_iter().flatten().collect();
+    for who in people() {
+        for legs in ["oilskin_trousers", "work_trousers"] {
+            let mut who = who.clone();
+            (who.top.is, who.legs.is, who.feet.is) = ("gansey".into(), legs.into(), "sea_boots".into());
+            let (cloth, rest, eyes, bulk, _) = dressed(&kit, &wardrobe, &who);
+            for near in [0.12, 0.16, 0.20] { for tall in [1.5, 1.6, 1.7] { for pulls in [0.3, 0.6, 1.0] {
+                for (ahead, turn) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                    let (mut pose, [foot, top, fist]) = crate::world::ship::pilot([near, tall, pulls], ahead, turn, &rest, eyes);
+                    bulk.keep_off(&mut pose, [true; 2]);
+                    let [_, _, _, fore, hand] = ARMS[1];
+                    let far = |p: Vec3, a: Vec3, b: Vec3| p.distance(a + (b - a) * ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0));
+                    let mut least = [9.0f32; 4];
+                    for c in &cloth {
+                        let (bottom, jersey) = (c.name.starts_with("Bottom"), c.name.starts_with("Top"));
+                        if !bottom && !jersey { continue; }
+                        for (i, p) in c.bent(&pose, &rest).0.into_iter().enumerate() {
+                            if bottom {
+                                least[0] = least[0].min(far(p, pose.at[fore], pose.at[hand]));
+                                least[3] = least[3].min(far(p, foot, top));
+                            } else if !arms.contains(&c.bone(i)) {
+                                least[1] = least[1].min(p.distance(fist));
+                                least[2] = least[2].min(far(p, foot, top));
+                            }
+                        }
+                    }
+                    let row = all.entry(format!("n{near} h{tall} p{pulls}")).or_insert((std::array::from_fn(|_| (9.0, String::new())), 0.0));
+                    for (was, now) in row.0.iter_mut().zip(least) {
+                        if now < was.0 { *was = (now, format!("{} {ahead} {turn}", who.name)); }
+                    }
+                    row.1 = row.1.max(pose.long[fore]);
+                }
+            } } }
+        }
+    }
+    panic!("SWEEP {}", all.iter().map(|(k, (d, long))| format!("{k}: {} long {long:.2}", d.iter().map(|(d, who)| format!("{:.1} ({who})", d * 100.0)).collect::<Vec<_>>().join(" "))).collect::<Vec<_>>().join("; "));
+}
+
 /// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.
 #[test]
 fn the_neck_stays_in_the_collar() {
