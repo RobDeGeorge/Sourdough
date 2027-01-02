@@ -56,6 +56,8 @@ const STAYS: f32 = 0.82;
 const HIS_BEST: f32 = 4.5;
 /// Half of the way to the capsule is made up in so many seconds, and no further than that off it, standing and at a run.
 const CATCHES_UP: f32 = 0.13;
+/// So high over the ground a knee is drawn at least in a slide: as thick as it is.
+const KNEE_OVER: f32 = 0.065;
 /// Faster than he ever ran one takes quicker steps more than longer ones, a good four a second at a sprint, and sets the feet further ahead:
 /// no sprinter's thigh goes more than some 45 degrees behind (K. Clark 2025, doi 10.3389/fspor.2025.1535798).
 const LONGER: f32 = 0.35;
@@ -392,6 +394,8 @@ struct Standing {
     inwards: Vec3,
     /// Where the knee points, as the body sees it.
     points: Vec3,
+    /// How much higher it goes round the leg in a slide, because the ground is there, in metres.
+    knee_up: f32,
     /// Not to be held for so long: it is setting itself right.
     free: f32,
     /// Heel and ball: heard since the foot was last in the air, and for how long it is there now.
@@ -1072,11 +1076,17 @@ impl Lives {
             if footing && m.ground && !m.sliding && let Some(last) = foot.asked.filter(|last| last.distance(asks) < 0.6) {
                 foot.ground += rises(under.1, asks - last);
             }
+            // In a curve a foot far out ahead goes sideways too, and not only the way the body goes.
+            let goes = m.vel.with_y(0.0);
+            let goes = match foot.asked {
+                Some(last) if m.sliding && dt > 1e-4 && last.distance(asks) < 0.6 => goes + ((asks - last).with_y(0.0) / dt - goes).clamp_length_max(2.5),
+                _ => goes,
+            };
             foot.asked = Some(asks);
             let high = if m.sliding && m.ground {
                 // In a slide no foot follows every hump and hollow by itself. It looks ahead and comes up in time for what is higher, as seen
                 // from the slope one goes along, and comes down again only slowly: so it goes over the hollows, and not through the humps.
-                let ahead = |secs: f32| ground(asks + m.vel.with_y(0.0) * secs).0 - self.climbs.1 * secs;
+                let ahead = |secs: f32| ground(asks + goes * secs).0 - self.climbs.1 * secs;
                 ([0.05, 0.10, 0.16].map(ahead).into_iter().fold(under.0, f32::max) - self.base).clamp(-0.45, 0.45)
             } else if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
             let rate = if !m.sliding { 18.0 } else if high > foot.ground { 12.0 } else { 1.1 };
@@ -1284,6 +1294,31 @@ impl Lives {
             };
             self.feet[leg].points = turn.inverse() * points;
             let (mut bend, mut ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), points);
+            // In a slide the folded knee lies close to the ground: like the foot it looks ahead and comes up in time, round the line from hip
+            // to ankle, so that neither of them moves for it, and goes down again slowly (note 184).
+            let wants = if !m.sliding {
+                0.0
+            } else if m.ground {
+                let over = |secs: f32| {
+                    let (high, up) = ground(bend + m.vel.with_y(0.0) * secs);
+                    if up == Vec3::ZERO { 0.0 } else { high - self.climbs.1 * secs + KNEE_OVER - bend.y }
+                };
+                [0.0, 0.05, 0.10, 0.16].map(over).into_iter().fold(0.0, f32::max).min(0.25)
+            } else {
+                self.feet[leg].knee_up
+            };
+            let rate = if !m.sliding { 8.0 } else if wants > self.feet[leg].knee_up { 12.0 } else { 1.1 };
+            self.feet[leg].knee_up += (wants - self.feet[leg].knee_up) * (1.0 - (-rate * dt).exp());
+            let points = if self.feet[leg].knee_up > 1e-3 {
+                let (top, wide) = (round(Vec3::Y), (bend - hip - way * (bend - hip).dot(way)).length());
+                let (is, aside) = (points.dot(top), (points - top * points.dot(top)).normalize_or_zero());
+                let is = (is + self.feet[leg].knee_up / (wide * top.y).max(0.05)).min(1.0);
+                let points = top * is + aside * (1.0 - is * is).max(0.0).sqrt();
+                (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), points);
+                points
+            } else {
+                points
+            };
             // A knee stops at a wall: a foot in the air comes back with it and goes lower, and what is left the hips give.
             for (i, (at, out)) in walls.iter().enumerate().filter_map(|(i, w)| w.map(|w| (i, w))) {
                 for _ in 0..5 {
