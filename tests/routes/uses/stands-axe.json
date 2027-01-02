@@ -21,12 +21,21 @@
    ]
   },
   {
-   "name": "take the axe from the smithy",
+   "name": "to the smithy, until the axe hangs there",
    "from": [
     58.2,
     6.5,
     111.6
    ],
+   "to": [
+    57.2,
+    112.7
+   ],
+   "expect": "reach",
+   "linger": 4.0
+  },
+  {
+   "name": "take the axe from the smithy",
    "to": [
     56.6,
     113.4
