@@ -11,11 +11,18 @@ pub const SEEKS: f32 = 0.5;
 /// Then it gets faster by so much each second, up to this speed.
 const GAINS: f32 = 1.5;
 const FASTEST: f32 = 2.5;
-/// Where the rock is less steep again one comes to rest this quickly: uneven as it is, one would else stop dead and begin anew.
+/// Where the rock is less steep again one comes to rest this quickly.
 const HOLDS: f32 = 8.0;
-/// Nobody who only stands there slips over an edge: so far ahead there must be ground, and no further down than this.
-pub const AHEAD: f32 = 0.50;
-pub const DROP: f32 = 1.0;
+/// But only after so long: rock is uneven, and over each small hump one would stop and begin anew.
+const COASTS: f32 = 0.25;
+/// Nobody who only stands there slips over an edge. The ground ahead is felt for at so many spots, so far apart ...
+pub const SPOTS: usize = 5;
+pub const APART: f32 = 0.25;
+/// ... and where it falls too steeply to stand on for more than this in one go, that is an edge: rock rarely breaks off sharply.
+const DROP: f32 = 1.0;
+const FALLS: f32 = 50.0;
+/// So far below the feet ground is still looked for.
+pub const DEEP: f32 = 3.0;
 /// Nobody slips off so near to where they have climbed up.
 const SPARED: f32 = 1.5;
 
@@ -35,6 +42,23 @@ pub struct Slips {
     still: f32,
     now: Option<Slipping>,
     climbed: Option<Vec3>,
+    /// Seconds since it was last steep enough.
+    eased: f32,
+}
+
+/// Whether there is an edge ahead: how far the ground lies below the feet at each of the spots, if there is any.
+pub fn breaks_off(below: impl IntoIterator<Item = Option<f32>>) -> bool {
+    let (mut last, mut falls) = (0.0, 0.0);
+    for here in below {
+        let Some(here) = here else { return true };
+        let down = here - last;
+        falls = if down > APART * FALLS.to_radians().tan() { falls + down } else { 0.0 };
+        if falls > DROP {
+            return true;
+        }
+        last = here;
+    }
+    false
 }
 
 /// Whether what has this name was there before anybody built anything.
@@ -53,7 +77,7 @@ impl Slips {
 
     /// A slide, a wall or a ladder has the body.
     pub fn stop(&mut self) {
-        (self.now, self.still) = (None, 0.0);
+        (self.now, self.still, self.eased) = (None, 0.0, 0.0);
     }
 
     /// One is climbing up over an edge, and the feet are here.
@@ -71,19 +95,25 @@ impl Slips {
         }
         let limit = if self.now.is_some() { holds.min(from) } else { from };
         // At 90 never.
-        if wants || up.is_none() || from > 89.9 || self.climbed.is_some() {
+        if wants || up.is_none() && self.now.is_none() || from > 89.9 || self.climbed.is_some() {
             self.stop();
             return Vec3::ZERO;
         }
         let lies = up.filter(|up| steep(*up) > limit).and_then(|_| under());
         let down = |up: Vec3| (Vec3::NEG_Y + up * up.y).normalize_or_zero();
-        let Some(up) = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0).filter(|up| goes_on(down(*up))) else {
+        let lies = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0);
+        let way = lies.map(down).or(self.now.map(|n| n.way));
+        let edge = way.is_some_and(|way| !goes_on(way));
+        let Some(up) = lies.filter(|_| !edge) else {
             self.still = 0.0;
-            self.now = self.now.map(|n| Slipping { speed: n.speed - HOLDS * secs, since: n.since + secs, ..n }).filter(|n| n.speed > 0.0);
+            self.eased += secs;
+            let slows = if edge || self.eased > COASTS { HOLDS * secs } else { 0.0 };
+            self.now = self.now.map(|n| Slipping { speed: n.speed - slows, since: n.since + secs, ..n }).filter(|n| n.speed > 0.0);
             return self.now.map_or(Vec3::ZERO, |n| n.way.with_y(0.0) * n.speed);
         };
+        self.eased = 0.0;
         self.still += secs;
-        if self.still < WAITS {
+        if self.now.is_none() && self.still < WAITS {
             return Vec3::ZERO;
         }
         let since = self.now.map_or(0.0, |n| n.since + secs);
@@ -174,9 +204,19 @@ mod tests {
         assert!(!go(36.0, 36.0, ANGLES, 200), "not yet steep enough");
         assert!(go(39.0, 39.0, ANGLES, 60) && go(36.0, 36.0, ANGLES, 60), "on its way it goes on");
         assert!(go(33.0, 33.0, ANGLES, 1) && go(39.0, 39.0, ANGLES, 1), "over a small hump it goes on");
-        assert!(!go(33.0, 33.0, ANGLES, 20) && !go(36.0, 36.0, ANGLES, 200), "held, it stays");
+        assert!(!go(33.0, 33.0, ANGLES, 40) && !go(36.0, 36.0, ANGLES, 200), "held, it stays");
         assert!(!go(45.0, 2.0, ANGLES, 200), "on the edge of a step the ground is level");
         assert!(!go(45.0, 45.0, (90.0, 34.0), 200), "90 is never");
+    }
+
+    #[test]
+    fn an_edge_is_felt_for_however_the_rock_breaks_off() {
+        let ahead = |lies: fn(f32) -> f32| breaks_off((1..=SPOTS).map(|i| Some(lies(i as f32 * APART))));
+        assert!(!ahead(|x| x * 0.87), "41 degrees all the way");
+        assert!(!ahead(|x| x * 0.87 + if x > 0.4 { 0.6 } else { 0.0 }), "a step of 60 cm");
+        assert!(ahead(|x| x * 0.87 + if x > 0.4 { 1.5 } else { 0.0 }), "a sharp edge");
+        assert!(ahead(|x| x * 0.87 + (x - 0.4).max(0.0) * 1.3), "rock that only turns to 65 degrees");
+        assert!(breaks_off([Some(0.2), None]), "nothing there at all");
     }
 
     #[test]

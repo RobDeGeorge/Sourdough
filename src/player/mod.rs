@@ -287,8 +287,11 @@ fn move_player(
                         Some((hit.normal.f32(), name.is_some_and(|n| slips::nobody_built(n))))
                     };
                     let goes_on = |way: Vec3| {
-                        let from = motion.feet() + way * slips::AHEAD + Vec3::Y * 0.5;
-                        query.spatial_query.cast_ray(from.real(), Dir3::NEG_Y, (0.5 + slips::DROP).real(), true, &filter).is_some()
+                        let way = way.with_y(0.0).normalize_or_zero();
+                        !slips::breaks_off((1..=slips::SPOTS).map(|i| {
+                            let from = motion.feet() + way * (i as f32 * slips::APART) + Vec3::Y * 0.5;
+                            query.spatial_query.cast_ray(from.real(), Dir3::NEG_Y, (0.5 + slips::DEEP).real(), true, &filter).map(|hit| hit.distance.f32() - 0.5)
+                        }))
                     };
                     let r = &area.recipes.moves;
                     moves.slip.step(motion.feet(), up, jump || wish.with_y(0.0).length() > 0.05, (r.slips_from, r.slips_hold), under, goes_on, time.delta_secs())
