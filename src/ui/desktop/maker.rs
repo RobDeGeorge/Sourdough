@@ -15,7 +15,7 @@ use bevy::window::PrimaryWindow;
 
 use super::Panel;
 use super::figure::{CLOSED, Figure, LARGE};
-use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FACE_PARTS, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, PARTS, Person, SKIN, TONES, looks};
+use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FACE_PARTS, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, PARTS, Person, SKIN, TONES, build_of, looks};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
@@ -219,7 +219,7 @@ impl Pick {
             Pick::Who => Some(folk.who),
             // Whatever they are called.
             Pick::Look => looks().iter().position(|l| Person { name: who.name.clone(), ..l.clone() } == *who),
-            Pick::Build => BUILDS.iter().position(|(_, to)| BUILT.iter().zip(to).all(|(name, v)| who.body.get(*name).copied().unwrap_or(0.0) == *v)),
+            Pick::Build => (0..BUILDS.len()).position(|k| BUILT.iter().zip(build_of(k, &who.body)).all(|(name, v)| who.body.get(*name).copied().unwrap_or(0.0) == v)),
             Pick::Head => HEADS.iter().position(|h| h.id == who.from),
             // One's own face: nobody is mixed in.
             Pick::With => HEADS.iter().position(|h| h.id == if who.mix > 0.0 && !who.with.is_empty() { &who.with } else { &who.from }),
@@ -253,7 +253,7 @@ impl Pick {
                 let name = if own { std::mem::take(&mut who.name) } else { looks()[i].name.clone() };
                 *who = Person { name, ..looks()[i].clone() };
             }
-            Pick::Build => BUILT.iter().zip(BUILDS[i].1).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
+            Pick::Build => BUILT.iter().zip(build_of(i, &who.body)).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
             Pick::Head => {
                 who.from = HEADS[i].id.into();
                 who.parts.retain(|_, whose| *whose != who.from);
@@ -495,6 +495,7 @@ fn setup(mut commands: Commands, figure: &Figure) {
     let whole = commands
         .spawn((
             Whole,
+            super::look::Sheet { always: true },
             Visibility::Hidden,
             GlobalZIndex(43),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.22)),
@@ -757,7 +758,9 @@ impl Around<'_, '_> {
             }
             Press::New if draft.folk.all.len() < MOST => {
                 draft.mark();
-                draft.folk.all.push(Person::anybody(self.dice()));
+                let mut new = Person::anybody(self.dice());
+                new.built("Athletic");
+                draft.folk.all.push(new);
                 draft.folk.who = draft.folk.all.len() - 1;
             }
             Press::Remove if draft.folk.all.len() > 1 => {
@@ -871,7 +874,7 @@ fn mouse(
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     button: Res<ButtonInput<MouseButton>>,
     mut wheel: MessageReader<MouseWheel>,
-    scale: Res<UiScale>,
+    scale: Res<super::look::SheetScale>,
     mut draft: ResMut<Draft>,
     mut around: Around,
     mut buttons: Query<(&Press, &ComputedNode, &UiGlobalTransform, &mut BorderColor)>,

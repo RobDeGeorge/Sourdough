@@ -161,6 +161,8 @@ pub struct Gait {
     aimed: f32,
     /// How far each arm is on its way to what it holds, and to the knee.
     holds: [f32; 2],
+    /// How far each knee has gone aside for a hand that reaches down past it in a squat.
+    opens: [f32; 2],
     knees: f32,
     was: Option<Vec3>,
     pub breath: f32,
@@ -246,7 +248,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, aimed: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, runs_on: false, leads: None, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, aimed: 0.0, holds: [0.0; 2], opens: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, runs_on: false, leads: None, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -858,7 +860,10 @@ impl Gait {
         for leg in 0..2 {
             let [half, thigh, knee_half, shin, foot, toe] = LEGS[leg];
             let hip = at + hips * part(HIPS, thigh);
-            let look = (facing(self.feet[leg].yaw) * Vec3::NEG_Z + hips * Vec3::NEG_Z).normalize_or(Vec3::NEG_Z) + facing(self.yaw) * Vec3::X * side(leg) * (0.10 + 0.35 * bent) + Vec3::Y * bent * 0.4;
+            // An arm that reaches for the ground is straight and cannot go round the thigh: the knee makes room for it.
+            let down = m.holds[leg].map_or(0.0, |wrist| smooth(0.0, 0.25, hip.y - wrist.y));
+            self.opens[leg] = towards(self.opens[leg], down * bent, 9.0, m.dt);
+            let look = (facing(self.feet[leg].yaw) * Vec3::NEG_Z + hips * Vec3::NEG_Z).normalize_or(Vec3::NEG_Z) + facing(self.yaw) * Vec3::X * side(leg) * (0.10 + (0.35 + 0.60 * self.opens[leg]) * bent) + Vec3::Y * bent * 0.4;
             let (upper, lower) = (part(thigh, shin), part(shin, foot));
             // With the hips low, landing or crouched, the leg in the air is drawn up under one and not dragged behind.
             let lifted = m.ground && !m.sliding && !self.feet[leg].carries;
