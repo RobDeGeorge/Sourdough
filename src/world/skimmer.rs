@@ -77,14 +77,15 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     let left = feet.x < 0.0;
     let s = if left { -1.0 } else { 1.0 };
     let over_float = Vec3::new(s * 1.01, 1.62, 0.12);
-    let on_board = Vec3::new(s * 0.40, 1.75, -0.02);
-    let down = between_times(0.74, 1.0, k);
+    let on_board = Vec3::new(s * 0.10, 1.75, -0.02);
+    // Over the middle of her before the far foot comes down: with the hips still aside, a short leg is stretched right through her side.
+    let down = between_times(0.66, 0.88, k);
     let eye = (feet + Vec3::Y * EYE_HEIGHT).lerp(over_float, between_times(0.01, 0.57, k)).lerp(on_board, between_times(0.41, 0.80, k)).lerp(EYE, down);
     let step = |from: Vec3, to: Vec3, t: f32, high: f32| from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t));
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
     let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
     let inner = step(ground(s), near, between_times(0.11, 0.66, k), 0.29);
-    let t = between_times(0.61, 0.93, k);
+    let t = between_times(0.58, 0.93, k);
     let outer = if t == 0.0 {
         step(ground(-s), on_float, between_times(0.0, 0.14, k), 0.12)
     } else {
