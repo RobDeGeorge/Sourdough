@@ -35,7 +35,7 @@ struct Air {
     heaven: vec4<f32>,                 // the richer sky: x 1 if it is on, y what sort of evening it is, 0 clear and golden to 1 rose and violet
                                        // z how much rose the land takes from the dawn, w the frost on what is low (`low_frost`)
     hall: array<vec4<f32>, 2>,         // the laboratory's hall in the world: its middle, w 1 if it lights what is in it; half its size x and z, cos and sin of its turn
-    tent: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest
+    tent: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest, w 1 if rain wets each thing in its own way (`rain_by_kind`)
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;

@@ -2716,6 +2716,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // Gleam and puddles only as far as one can make them out; beyond that it is just darker.
                 let gleams = 1.0 - smoothstep(45.0, 70.0, far_off);
                 var takes = select(0.52, 0.42, drinks > 0.5); // what is left of its light
+                var slick = mix(0.30, 0.55, drinks); // how smooth the water makes it
+                var skins = 1.0; // how much of a skin of water stays on it
+                if air.tent[1].w > 0.5 {
+                    // Each as it is (`rain_by_kind`): wood drinks where it stands upright, and only what looks up is glazed.
+                    if sort() == 7.0 || sort() == 12.0 { slick = mix(0.78, 0.40, smoothstep(0.35, 0.85, up)); }
+                    @if(SKINNED) {
+                        // What people wear: wool and linen soak and do not gleam; leather a little; on oilskin it stands in drops.
+                        if sort() == 0.0 && (special() == 0.0 || special() == 15.0) {
+                            let stuff = surface.prints[4].x;
+                            slick = 0.74;
+                            skins = 0.0;
+                            if stuff == 4.0 { slick = 0.56; takes = 0.64; skins = 0.3; }
+                            if stuff == 5.0 {
+                                takes = 0.82;
+                                slick = 0.34;
+                                @if(VERTEX_UVS_A) { slick = mix(0.46, 0.20, smoothstep(0.20, 0.45, noise2(in.uv * 190.0))); }
+                            }
+                        }
+                    }
+                }
                 if sort() == 9.0 || sort() == 10.0 || sort() == 11.0 { takes = 0.85; }
                 takes = mix(takes, 1.0, pbr.material.metallic * 0.6);
                 let was = pbr.material.base_color.rgb;
@@ -2725,9 +2745,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let pale = smoothstep(0.30, 0.60, grey);
                 let deep = max(mix(vec3<f32>(grey), was, mix(1.22, 1.0, pale)), vec3<f32>(0.0)) * mix(takes, 0.84, pale);
                 pbr.material.base_color = vec4<f32>(mix(was, deep, blots), pbr.material.base_color.a);
-                pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, mix(0.30, 0.55, drinks)), blots);
+                pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, slick), blots);
                 // A thin skin of water on what lies flat and does not drink.
-                film = blots * smoothstep(0.25, 0.90, up) * mix(0.30, 0.16, drinks) * gleams;
+                film = blots * smoothstep(0.25, 0.90, up) * mix(0.30, 0.16, drinks) * gleams * skins;
                 @if(SEA_BED)
                 if gleams > 0.0 && up > 0.94 && path_here > 0.15 {
                     // It stands in the hollows of a trodden path: few long shallow puddles, that grow while it rains.

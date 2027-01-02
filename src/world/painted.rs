@@ -406,6 +406,12 @@ impl PaintedLight {
         self.surface.kind.w = WORN;
     }
 
+    /// What somebody wears, by the numbers of `cloths::stuff_of`: rain makes leather and oilskin shine, and wool not.
+    /// In a place of the footprints, which only the ground shows.
+    pub fn is_of(&mut self, stuff: f32) {
+        self.surface.prints[4].x = stuff;
+    }
+
     /// The glass of a lamp somebody carries, which burns by day as well.
     pub fn keep_lit(&mut self) {
         self.surface.kind.w = 0.0;
@@ -568,9 +574,10 @@ pub struct Unspared(pub bool);
 #[derive(Resource, Default, PartialEq)]
 pub struct Tussocks(pub bool);
 
-/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`.
+/// Whether twilight has all its colours, `rich_sky` in assets/switches.json; whether what is low has frost, `low_frost`; whether rain
+/// wets each thing in its own way, `rain_by_kind`. Told like `Tussocks`.
 #[derive(Resource, Default, PartialEq)]
-pub struct RichSky(pub bool, pub bool);
+pub struct RichSky(pub bool, pub bool, pub bool);
 
 pub struct PaintedPlugin;
 
@@ -588,7 +595,7 @@ impl Plugin for PaintedPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_systems(Update, (light_skin, leaves_first, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
                 tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
-                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost")));
+                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost"), switches.on("rain_by_kind")));
             }))
             .add_observer(paint_scene);
     }
