@@ -908,7 +908,8 @@ fn stand(
         pose
     };
     if bare.is_none() && switches.on("arms_clear") {
-        figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
+        let gear = if switches.on("arms_clear_gear") && switches.on("things_on_body") { on.gear(&Trunk::of(&pose, rest, eyes), &camera) } else { vec![] };
+        figure.bulk.keep_off_softly(&mut pose, fixed, &gear, &mut own.kept, dt);
     }
     // The elbow of the hand that goes to hip and back goes round whoever is stout.
     if bare.is_some() && wrists.0[1].is_some() && switches.on("things_on_body") {
@@ -926,7 +927,7 @@ fn stand(
         pose.turn[HANDS[1]] = turn;
     }
     if bare.is_none() {
-        on.sinks(from_outside, &pose, rest, eyes, &camera, dt);
+        on.sinks(from_outside, switches.on("glass_close"), &pose, rest, eyes, &camera, dt);
         on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
         on.settles(camera.rotation);
     }

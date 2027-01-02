@@ -140,6 +140,9 @@ impl Calm {
         let hips = after.step(hips, how, dt);
         let push = soft((after.pace - old).with_y(0.0) / 0.12, PUSHED * dt.min(0.05)) * how.swing;
         self.swings(push, dt);
+        // TRIAL: what is at the thigh hangs half by the chest too.
+        let turn = (back.1 * self.bent.1.inverse()).normalize();
+        let hips = (hips.0.lerp(back.0 - turn * self.bent.0, 1.0), hips.1.slerp(turn, 1.0));
         Self::made(trunk, back, hips, self.leg)
     }
 
