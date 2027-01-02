@@ -66,7 +66,8 @@ fn settle(off: Vec3, pace: Vec3, quick: f32, dt: f32) -> (Vec3, Vec3) {
 
 /// From `was` towards where it is clear.
 fn gives(was: Vec3, clear: Vec3, dt: f32) -> Vec3 {
-    clear + ((was - clear) * (-40.0 * dt).exp()).clamp_length_max(GIVES)
+    let (quick, far, _) = GOES.with(|g| g.get());
+    clear + ((was - clear) * (-quick * dt).exp()).clamp_length_max(far)
 }
 
 fn soft(by: Vec3, far: f32) -> Vec3 {
@@ -92,6 +93,16 @@ impl After {
 /// One thing that hangs there: how far it has been pushed aside, as its bone sees it, and for how long nothing has pushed it.
 type Pushed = (&'static str, Vec3, f32);
 
+// TRIAL: how quickly it gives way, how far in it may be meanwhile, and how long it stays out.
+thread_local! {
+    pub static GOES: std::cell::Cell<(f32, f32, f32)> = const { std::cell::Cell::new((40.0, GIVES, STAYS)) };
+}
+
+// TRIAL: how much of the thigh's swing it goes along with, and how softly, in seconds.
+thread_local! {
+    pub static SHARE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.02)) };
+}
+
 #[derive(Default, Debug)]
 pub struct Calm {
     back: Option<After>,
@@ -100,6 +111,8 @@ pub struct Calm {
     bent: (Vec3, Quat),
     /// And the thigh.
     leg: Quat,
+    /// TRIAL: the thigh itself, smoothed twice.
+    stride: [Quat; 2],
     pushed: Vec<Pushed>,
     /// Where the lower end of a pouch is from straight down, and how quickly that changes.
     swing: (Vec3, Vec3),
@@ -127,8 +140,14 @@ impl Calm {
         let leg = (hips.1.inverse() * trunk.thigh.1).normalize();
         if self.back.is_none() {
             (self.bent, self.leg) = (bend, leg);
+            self.stride = [leg; 2];
         }
         self.leg = self.leg.slerp(leg, 1.0 - (-dt / LEG_HELD).exp());
+        let (share, slow) = SHARE.with(|s| s.get());
+        let quick = 1.0 - (-dt / slow.max(1e-4)).exp();
+        self.stride[0] = self.stride[0].slerp(leg, quick);
+        self.stride[1] = self.stride[1].slerp(self.stride[0], quick);
+        let carried = self.leg.slerp(self.stride[1], share);
         let much = 1.0 - (-dt / HELD).exp();
         self.bent = (self.bent.0.lerp(bend.0, much), self.bent.1.slerp(bend.1, much));
         // Half by the chest, half by the hips with the chest as it stands on them on the whole: what the two turn against each other at
@@ -140,7 +159,7 @@ impl Calm {
         let hips = after.step(hips, how, dt);
         let push = soft((after.pace - old).with_y(0.0) / 0.12, PUSHED * dt.min(0.05)) * how.swing;
         self.swings(push, dt);
-        Self::made(trunk, back, hips, self.leg)
+        Self::made(trunk, back, hips, carried)
     }
 
     /// What is strapped to the thigh hangs from the belt: it goes with the hips, and with the thigh only as that is held on the whole.
@@ -179,7 +198,7 @@ impl Calm {
     pub fn push(&mut self, name: &'static str, it: &Held, home: super::swing::Pose, turn: Quat, near: Near, dt: f32) {
         let was = turn * self.aside(name);
         let free = self.pushed.iter().find(|p| p.0 == name).map_or(0.0, |p| p.2);
-        let less = if free > STAYS { was * (-dt / BACK_AGAIN).exp() } else { was };
+        let less = if free > GOES.with(|g| g.get()).2 { was * (-dt / BACK_AGAIN).exp() } else { was };
         let to = |by| it.pushed_on(by, home, near);
         let more = to(was);
         let (now, free) = if more != was {
