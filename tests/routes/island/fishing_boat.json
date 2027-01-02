@@ -1,46 +1,8 @@
 {
  "area": "island_cove",
  "legs": [
-  {
-   "name": "swim to her side and climb aboard",
-   "from": [
-    24.3,
-    -1.62,
-    242.4
-   ],
-   "to": [
-    24.3,
-    249.5
-   ],
-   "expect": "blocked",
-   "look": [
-    24.3,
-    1.6,
-    249.5
-   ],
-   "climb": true
-  },
-  {
-   "name": "aft past the fisherman to the stern, and ride there",
-   "to": [
-    29.5,
-    247.8
-   ],
-   "expect": "blocked",
-   "afloat": true,
-   "height": 1.0,
-   "linger": 2.0
-  },
-  {
-   "name": "from the stern against the rail, and ride there: it holds",
-   "to": [
-    24.3,
-    243.0
-   ],
-   "expect": "blocked",
-   "afloat": true,
-   "height": 0.8,
-   "linger": 25.0
-  }
+  {"name": "swim to her side and climb aboard", "along": "Fishing_Boat", "from": [5.1, -1.62, -1.75], "to": [-1.6, 0.59], "expect": "blocked", "look": [-1.6, 1.6, 0.59], "climb": true},
+  {"name": "aft past the fisherman to the stern, and ride there", "along": "Fishing_Boat", "to": [1.7, 4.94], "expect": "blocked", "afloat": true, "height": 1.0, "linger": 2.0},
+  {"name": "from the stern against the rail, and ride there: it holds", "along": "Fishing_Boat", "to": [4.5, -1.55], "expect": "blocked", "afloat": true, "height": 0.8, "linger": 25.0}
  ]
 }
