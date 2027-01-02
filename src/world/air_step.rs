@@ -49,6 +49,11 @@ const AT_ONCE: usize = 3;
 /// one's way more, in metres; on the hands in lumens, from so far below and before the eye.
 const AHEAD: (f32, f32, f32, f32) = (0.14, 2.8, 1.5, 0.12);
 const ON_HANDS: (f32, Vec3) = (5000.0, Vec3::new(0.0, -0.85, -0.45));
+/// By day no light shows, so a ring runs out from under the feet, as high as the soles: one looks down on it, and a moment later sees it
+/// ahead with the head up. How long it lasts, in seconds, how far it gets, in metres, and how much of it is left at night.
+const RING: (f32, f32, f32) = (0.42, 6.0, 0.25);
+/// The sun or moon from which on it is day to the eye, in lux, and from which on night.
+const DAY: (f32, f32) = (5000.0, 1500.0);
 /// It fades by half in so many seconds: a breath, not a flash.
 const HALVES: f32 = 0.085;
 /// The band: how far up from the wrist, how wide round the arm and how broad, in metres. Just below the cuff: over the sleeve it was
@@ -112,6 +117,10 @@ struct Glow;
 #[derive(Component)]
 struct OnHands;
 
+/// The ring for one's own eye: how old it is, and how fast it goes along with whoever made it.
+#[derive(Component)]
+struct Ring(Option<f32>, Vec3);
+
 #[derive(Component)]
 struct Band;
 
@@ -126,7 +135,7 @@ impl Plugin for AirStepPlugin {
         app.add_plugins(crate::ready::PaintPlugin::<PlateMaterial>::default())
             .add_message::<Plate>()
             .add_systems(OnEnter(AppState::Building), set_up)
-            .add_systems(Update, (push_off, comes, goes, glows, wear).chain().after(Stands).in_set(crate::state::Playing));
+            .add_systems(Update, (push_off, comes, goes, glows, rings, wear).chain().after(Stands).in_set(crate::state::Playing));
     }
 }
 
@@ -148,6 +157,9 @@ fn set_up(
     let own = plates.add(PlateMaterial { colour: COLOUR.to_vec4(), kick: Vec4::new(0.0, 1.0, SHEET, -1.0) });
     let mine = RenderLayers::layer(OWN_EYE);
     commands.spawn(((InArea, Layer::People), Name::new("Air_Step_Glow"), Glow, mine.clone(), Mesh3d(sheet), MeshMaterial3d(own), Transform::default(), Visibility::Hidden, NotShadowCaster));
+    let ring = plates.add(PlateMaterial { colour: COLOUR.to_vec4(), kick: Vec4::new(0.0, 0.0, RING.1, -2.0) });
+    let sheet = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(RING.1)));
+    commands.spawn(((InArea, Layer::People), Name::new("Air_Step_Ring"), Ring(None, Vec3::ZERO), mine.clone(), Mesh3d(sheet), MeshMaterial3d(ring), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(((InArea, Layer::People), Name::new("Air_Step_On_Hands"), OnHands, mine, PointLight { color: COLOUR.into(), intensity: 0.0, range: 2.0, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::default()));
     let metal = painted.add(paint(&area, Kind::Plain, [0.16, 0.17, 0.19], 0.35, 1.0));
     let light = looks.add(StandardMaterial { base_color: Color::BLACK, fog_enabled: false, ..default() });
@@ -315,6 +327,42 @@ fn glows(
     light.intensity = ON_HANDS.0 * *much;
 }
 
+/// How far out the ring is at that age: fast at first, slower and slower.
+fn runs_out(age: f32) -> f32 {
+    let left = 1.0 - (age / RING.0).clamp(0.0, 1.0);
+    RING.1 * 0.97 * (1.0 - left * left)
+}
+
+/// It goes along with the one who made it, or a runner would be at its edge before it is seen.
+fn rings(
+    time: Res<Time>,
+    now: Option<Res<super::day::Now>>,
+    mut asked: MessageReader<Plate>,
+    motion: Single<&Motion, With<Player>>,
+    ring: Single<(&mut Ring, &mut Transform, &mut Visibility, &MeshMaterial3d<PlateMaterial>)>,
+    mut looks: ResMut<Assets<PlateMaterial>>,
+) {
+    let (mut ring, mut at, mut shown, look) = ring.into_inner();
+    if let Some(plate) = asked.read().last() {
+        *ring = Ring(Some(0.0), motion.vel.with_y(0.0));
+        *at = Transform::from_translation(plate.at);
+        shown.set_if_neq(Visibility::Inherited);
+    }
+    let Some(age) = ring.0 else { return };
+    let age = age + time.delta_secs();
+    at.translation += ring.1 * time.delta_secs();
+    ring.0 = (age < RING.0).then_some(age);
+    if ring.0.is_none() {
+        shown.set_if_neq(Visibility::Hidden);
+    }
+    let day = now.map_or(1.0, |now| ((now.lux - DAY.1) / (DAY.0 - DAY.1)).clamp(0.0, 1.0));
+    if let Some(mut look) = looks.get_mut(&look.0) {
+        let left = 1.0 - (age / RING.0).min(1.0);
+        look.kick.x = runs_out(age);
+        look.kick.y = (left * 1.8).min(1.0) * RING.2.lerp(1.0, day);
+    }
+}
+
 fn wear(
     (ends, switches): (Res<Ends>, Res<Switches>),
     moves: Single<&Moves, With<Player>>,
@@ -381,6 +429,15 @@ mod tests {
         }
         assert!(seen[1] > 0.99 && seen[12] < 0.5 && seen[89] < 0.02);
         assert!(seen[1..60].windows(2).all(|w| w[1] > w[0] * 0.85), "no picture far darker than the one before");
+    }
+
+    /// An eye 1.62 m over the soles with the head up sees from 2.8 m on what is as high as they are: half a picture is 30 degrees.
+    #[test]
+    fn the_ring_is_seen_with_the_head_up_for_five_pictures_at_least() {
+        let sees = 1.62 / 30.0_f32.to_radians().tan();
+        let seen = (0..60).map(|i| i as f32 / 30.0).filter(|age| *age < RING.0 * 0.9 && runs_out(*age) > sees).count();
+        assert!(seen >= 5, "{seen}");
+        assert!(runs_out(RING.0) < RING.1, "it is gone before the sheet ends");
     }
 
     /// The shader has numbers of its own.

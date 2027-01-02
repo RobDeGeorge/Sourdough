@@ -32,6 +32,20 @@ fn beyond(p: vec2<f32>, half: f32) -> f32 {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let age = plate.colour.w;
+    if plate.kick.w < -1.5 {
+        // The ring for one's own eye by day (`Ring`): a white edge with a blue breath behind it. It covers what is under it, for no
+        // light shows on sunlit grass. x: how far out it is, y: how much of it there is, z: how far the sheet goes.
+        let r = length((in.uv - 0.5) * 2.0 * plate.kick.z);
+        let off = r - plate.kick.x;
+        let dot = fwidth(r) + 1e-5;
+        // Never thinner than a dot and a half of the picture.
+        let wide = max(0.035, dot * 1.5);
+        let edge = exp(-(off / wide) * (off / wide));
+        let trail = step(off, 0.0) * exp(off / 0.35);
+        let cover = clamp(edge * 0.85 + trail * 0.30, 0.0, 0.9) * plate.kick.y;
+        let colour = mix(plate.colour.rgb * 0.45, vec3<f32>(0.90, 0.97, 1.0), edge);
+        return vec4<f32>(colour * cover, cover);
+    }
     if plate.kick.w < 0.0 {
         // What it throws on the ground below: `Pool` in air_step.rs, which also says how much of it is left. With a 1 in kick.y it
         // is spread softly, for one's own eye (`Glow`).
