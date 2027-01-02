@@ -100,7 +100,7 @@ pub(super) fn keep(
         }
         let leaves = Apart::leaves(thing.draw.home());
         let free = if clear { smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at)).max(leaves) } else { 1.0 };
-        let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free) + on.sunk * (1.0 - leaves);
+        let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free) + on.off_chest(thing.name, camera.rotation) * (1.0 - free) + on.sunk * (1.0 - leaves);
         if by.length_squared() > 1e-8 {
             at.translation += by;
         }

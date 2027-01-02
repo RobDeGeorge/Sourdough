@@ -112,7 +112,7 @@ pub struct Held {
     pub away: f32,
     pub up: f32,
     pub reach: f32,
-    /// It is in a pouch there, and not seen.
+    /// It is in a pouch there, and seen only from above.
     #[serde(default)]
     pub pouch: bool,
     pub grip: Option<Grip>,
@@ -137,9 +137,9 @@ pub fn of(name: &str) -> Option<&'static Held> {
 /// it is now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trunk {
-    chest: (Vec3, Quat),
-    hips: (Vec3, Quat),
-    thigh: (Vec3, Quat),
+    pub(super) chest: (Vec3, Quat),
+    pub(super) hips: (Vec3, Quat),
+    pub(super) thigh: (Vec3, Quat),
 }
 
 impl Trunk {
@@ -159,12 +159,21 @@ impl Trunk {
         Self { chest: next(was.map(|w| w.chest), dt), hips: next(was.map(|w| w.hips), dt), thigh: next(was.map(|w| w.thigh), dt) }
     }
 
-    fn put(&self, on: On, p: Pose) -> Pose {
-        let (at, turn) = match on {
+    fn bone(&self, on: On) -> (Vec3, Quat) {
+        match on {
             On::Chest => self.chest,
             On::Hips => self.hips,
             On::Thigh => self.thigh,
-        };
+        }
+    }
+
+    /// How the bone is turned on which this thing hangs.
+    pub fn turned(&self, it: &Held) -> Quat {
+        self.bone(it.home.on).1
+    }
+
+    fn put(&self, on: On, p: Pose) -> Pose {
+        let (at, turn) = self.bone(on);
         Pose { at: at + turn * p.at, turn: turn * p.turn }
     }
 
@@ -195,6 +204,12 @@ impl Held {
     }
 
     /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
+    /// How far further out it is held than others hold it, in the eye's directions, by whoever has so broad a chest that it would lie in it.
+    pub fn rests(&self, held: Pose, bulk: &Bulk, rest: &Places, eyes: Vec3) -> Vec3 {
+        let still = Body { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        self.pushed(held, Near { inside: &|at, round| bulk.inside(&still, eyes + at, round), shoulder: SHOULDER }).clamp_length_max(0.08)
+    }
+
     pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
         let home = self.home.pose(off);
         let first = self.way[0].pose();
@@ -207,7 +222,12 @@ impl Held {
 
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
     pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
-        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+        self.pushed_on(Vec3::ZERO, home, near)
+    }
+
+    /// The same if it has been pushed so far already.
+    pub fn pushed_on(&self, by: Vec3, home: Pose, near: Near) -> Vec3 {
+        clear(by, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
@@ -224,7 +244,7 @@ impl Held {
             .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
             .unwrap_or_default();
         // At home it is where it hangs, and in the hand `apart.rs` sees to it.
-        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k).max(gripped));
+        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.03, k).max(gripped));
         // Half way between two places that are clear there may be something.
         let at = along(way, held, k);
         clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
@@ -310,6 +330,12 @@ pub const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
 
 /// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side
 /// and a little down. Arms are as long as most people's.
+/// Where the right shoulder is, from the chest: `joint` is how far it is from that, standing straight. The arm as it is drawn follows the hand
+/// and draws its shoulder along; a hand that asked there for its own way led itself up to 20 cm astray.
+pub fn shoulder(body: &Body, joint: Vec3) -> Vec3 {
+    body.at[CHEST] + body.turn[CHEST] * joint
+}
+
 pub fn elbow(hand: Vec3, shoulder: Vec3) -> Vec3 {
     const LONG: [f32; 2] = [0.27, 0.25];
     let to = hand - shoulder;
