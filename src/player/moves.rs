@@ -1926,8 +1926,10 @@ mod tests {
                     let sprint = if through { moves.runs_on(&m, shift, way, &r, TICK) } else { shift };
                     let ask = Ask { way, sprint, jump: false, crouch: i == ctrl, air: true, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: Flow { through, ..FLOWS } };
                     if !moves.advance(&mut m, &both, ask, &r, TICK) {
-                        let wish = carried(&mut m, &moves, ask, way * if m.low { 2.0 } else if sprint { RUN } else { 4.6 }, &r, TICK);
-                        motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, wish, false, TICK);
+                        let wish = way * if m.low { 2.0 } else if sprint { RUN } else { 4.6 };
+                        let wish = carried(&mut m, &moves, ask, wish, &r, TICK);
+                        let solids = if m.low { &both.low } else { &both.tall };
+                        motion::advance(&mut m, solids, wish, false, TICK);
                     }
                     (m, moves)
                 };
