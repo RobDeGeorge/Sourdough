@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "stands-wall",
+   "route": "tests/routes/uses/stands-wall.json"
+  },
+  {
+   "name": "stands-dock",
+   "route": "tests/routes/uses/stands-dock.json"
+  }
+ ],
+ "as": "routes"
+}
