@@ -83,7 +83,7 @@ const LOOKS: f32 = 3.0;
 /// Nobody climbs with a crate in both arms; with a lantern in one hand they do.
 pub fn look(
     (switches, hands): (Res<Switches>, Res<Hands>),
-    me: Single<&Motion>,
+    me: Single<(Entity, &Motion)>,
     things: Query<(&Loose, Option<&Grasp>)>,
     all: Query<(Entity, &Climb)>,
     cables: Query<(Entity, &Cable)>,
@@ -91,12 +91,13 @@ pub fn look(
     (space, intent, parts, bodies, layers): (SpatialQuery, Res<PlayerIntent>, Query<&ColliderOf>, Query<&RigidBody>, Query<&CollisionLayers>),
     mut near: ResMut<Near>,
 ) {
+    let (one, me) = *me;
     let free = !hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, grasp)| thing.fills_both_arms(grasp.copied().unwrap_or_default()));
     near.2 = hands.0.is_some();
     near.3 = switches.on("wall_climb")
         && me.ground.is_none()
         && Dir3::new(intent.walk_direction()).is_ok_and(|way| {
-            let hit = space.cast_ray(me.pos.real(), way, 1.2, true, &SpatialQueryFilter::from_mask(!LOOSE));
+            let hit = space.cast_ray(me.pos.real(), way, 1.2, true, &SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([one]));
             hit.is_none_or(|h| {
                 let body = parts.get(h.entity).map_or(h.entity, |c| c.body);
                 bodies.get(body).map_or(true, |b| b.is_static()) && !layers.get(h.entity).is_ok_and(|l| l.memberships.has_all(TRUNK))
@@ -118,4 +119,28 @@ pub fn look(
         .filter(|(off, _)| *off < LOOKS)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, cable)| cable);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::motion::{body_collider, tests::{block, world}};
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Whoever asks has a body of their own in the middle of it all, and that is none of the walls.
+    #[test]
+    fn what_stands_firm_is_gone_up_and_what_moves_is_not() {
+        for (body, goes) in [(RigidBody::Static, true), (RigidBody::Kinematic, false)] {
+            let mut app = world(vec![]);
+            let (shape, at) = block(Vec3::new(6.0, 6.0, 1.0), Vec3::new(0.0, 3.0, -1.2));
+            app.world_mut().spawn((body, shape, at));
+            let me = Motion::standing_at(Vec3::Y * 0.6);
+            app.world_mut().spawn((me, RigidBody::Kinematic, body_collider(), Transform::from_translation(me.pos)));
+            app.insert_resource(Switches::with(&["wall_climb"])).init_resource::<Hands>().init_resource::<Near>();
+            app.insert_resource(PlayerIntent { travel: Vec3::Z, ..default() });
+            (0..3).for_each(|_| app.update());
+            app.world_mut().run_system_once(look).unwrap();
+            assert_eq!(app.world().resource::<Near>().3, goes, "{body:?}");
+        }
+    }
 }
