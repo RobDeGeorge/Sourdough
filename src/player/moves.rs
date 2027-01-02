@@ -1762,11 +1762,15 @@ mod tests {
             let mut app = world([]);
             app.world_mut().spawn((RigidBody::Static, Collider::cuboid(wide, 0.3, 6.0), Transform::from_xyz(wide / 2.0, 3.85, 0.0), CollisionLayers::new(BOUGH, LayerMask::ALL)));
             (0..5).for_each(|_| app.update());
-            // The key goes up as soon as one is on the way.
-            let path = steered(&mut app, Vec3::new(-0.45, 3.4, 0.0), 5.0, false, false, |m, _, i| (if m.low || i > 192 { Vec3::ZERO } else { Vec3::X }, false, false));
+            // The key goes up as soon as one is on the way, and stays up.
+            let up = std::sync::atomic::AtomicBool::new(false);
+            let path = steered(&mut app, Vec3::new(-0.45, 3.4, 0.0), 5.0, false, false, move |m, _, _| {
+                let up = up.fetch_or(m.low, std::sync::atomic::Ordering::Relaxed) || m.low;
+                (if up { Vec3::ZERO } else { Vec3::X }, false, false)
+            });
             assert!(path.iter().any(|(_, s)| s.hanging()), "{wide}: never hung: {:?}", path.last());
             let end = path.last().unwrap().0;
-            assert!(end.ground.is_some() && !end.low && (end.feet().y - 4.0).abs() < 0.06 && (-0.1..wide + 0.1).contains(&end.pos.x), "{wide}: {end:?}");
+            assert!(end.ground.is_some() && !end.low && (end.feet().y - 4.0).abs() < 0.06 && (-0.1..wide + 0.1).contains(&end.pos.x), "{wide}: {:.2?}", path.iter().step_by(8).map(|(m, _)| m.feet()).collect::<Vec<_>>());
         }
     }
 
