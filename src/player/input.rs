@@ -56,8 +56,8 @@ pub struct PlayerIntent {
     /// How far the mouse was moved by hand in this picture, in pixels, and how many notches its wheel went, away from one being 1.
     pub hand: Vec2,
     pub notches: f32,
-    /// How much of that turns the view: less than 1 while the hand turns something else, and then the wheel is not for the tools either.
-    pub turns_view: f32,
+    /// While the hand turns something else than the view: how much of it still turns that. The mouse's wheel is not for the tools then.
+    pub lent: Option<f32>,
     pub sensitivity: f32,
     /// How many times nearer everything is seen: through a scope. The hand is as much steadier.
     pub zoom: f32,
@@ -89,7 +89,7 @@ impl Default for PlayerIntent {
             next_tool: false,
             hand: Vec2::ZERO,
             notches: 0.0,
-            turns_view: 1.0,
+            lent: None,
             sensitivity: 1.0,
             zoom: 1.0,
             pace: 1.0,
@@ -223,7 +223,7 @@ fn read_input(
         // Also when it was let go again within the same picture.
         intent.second = buttons.pressed(MouseButton::Right) || buttons.just_pressed(MouseButton::Right);
     }
-    intent.next_tool = keys.just_pressed(KeyZ) || turned && intent.turns_view >= 1.0;
+    intent.next_tool = keys.just_pressed(KeyZ) || turned && intent.lent.is_none();
 }
 
 /// How far the mouse was moved by hand. The first movement after it is caught may be the
@@ -243,7 +243,7 @@ impl PlayerIntent {
     /// Turn by a mouse movement in pixels.
     pub fn turn(&mut self, pixels: Vec2) {
         self.hand += pixels;
-        self.turn_radians(pixels * self.turns_view * self.sensitivity * BASE_SENSITIVITY / self.zoom.max(1.0));
+        self.turn_radians(pixels * self.lent.unwrap_or(1.0) * self.sensitivity * BASE_SENSITIVITY / self.zoom.max(1.0));
     }
 
     fn turn_radians(&mut self, by: Vec2) {

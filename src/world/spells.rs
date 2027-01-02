@@ -267,7 +267,7 @@ impl Plugin for SpellsPlugin {
         app.init_resource::<Casting>().init_resource::<Wheel>();
         app.add_systems(OnExit(AppState::Playing), |mut wheel: ResMut<Wheel>, mut intent: ResMut<PlayerIntent>| {
             wheel.shut();
-            intent.turns_view = 1.0;
+            intent.lent = None;
         });
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>());
         app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, switches: Res<Switches>| {
@@ -346,7 +346,8 @@ fn set_up(
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
         let (burns, icy) = (spell.what() == Some(What::Fireball), spell.what() == Some(What::IceSpike));
         let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 3_500.0 } else if icy { 1_400.0 } else { 700.0 }));
-        let breath = looks.add(StandardMaterial { emissive_texture: Some(images.add(drawn(shots::tongues))), ..glow_paint(&mut images, colour, 700.0) });
+        // Only ice has a breath of its own.
+        let breath = if icy { looks.add(StandardMaterial { emissive_texture: Some(images.add(drawn(shots::tongues))), ..glow_paint(&mut images, colour, 700.0) }) } else { gleam.clone() };
         let paints = [gleam, burning.clone(), breath];
         living(&mut commands, palm, Gleam(i), spell, &paints, (&*kit, &*air, &*rocks));
 
@@ -425,6 +426,15 @@ fn lay_ring(
     spell_wheel::lay(&wheel, pages(&switches), (page, PALM - HELD, -HELD, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
 }
 
+/// No ring any more, at once: the signs are on their pages, and the hand turns the view again.
+fn put_back(book: &mut Book, wheel: &mut Wheel, intent: &mut PlayerIntent) {
+    book.lifted = 0.0;
+    if wheel.seen() {
+        wheel.shut();
+        intent.lent = None;
+    }
+}
+
 /// How many spells there are to choose from.
 fn pages(switches: &Switches) -> usize {
     if switches.on("earth_spell") { SPELLS.len() } else { EARTH }
@@ -480,11 +490,7 @@ fn wield(
         if !held {
             (book.grows, book.leaves, book.kick, book.hand) = (None, None, None, default());
             palm.iter_mut().for_each(|(_, _, mut lit)| lit.lumens = 0.0);
-            book.lifted = 0.0;
-            if wheel.seen() {
-                wheel.shut();
-                intent.turns_view = 1.0;
-            }
+            put_back(&mut book, &mut wheel, &mut intent);
             continue;
         }
         let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
@@ -548,12 +554,16 @@ fn wield(
                 book.page = page;
             }
             book.lifted = wheel.open();
-            let view = if wheel.busy() { feel.get("spells.wheel_view", 0.12) } else { 1.0 };
-            if intent.turns_view != view {
-                intent.turns_view = view;
+            let lent = wheel.busy().then(|| feel.get("spells.wheel_view", 0.12));
+            if intent.lent != lent {
+                intent.lent = lent;
             }
+        } else {
+            // Switched off while it was open.
+            put_back(&mut book, &mut wheel, &mut intent);
         }
-        let click = !wheel.seen();
+        // As soon as one is chosen it can be cast, also while the seals still go back.
+        let click = !wheel.busy();
         match book.asked(intent.use_hand && click, intent.using && click, intent.second && !spins, dt) {
             Does::Turns => {
                 if book.page == EARTH && !switches.on("earth_spell") {
@@ -837,6 +847,17 @@ mod tests {
         for part in ["\"Spell_Book\"", "\"Spell_Book_Leaf\"", "\"Spell_Book_Stand\"", "\"Book_Paper\""] {
             assert!(names.contains(part), "{part} is not in {FILE}");
         }
+    }
+
+    /// Switched off, or the book put away, with the ring open: nothing of it may stay, or one could neither cast nor turn.
+    #[test]
+    fn put_back_the_ring_leaves_nothing_behind() {
+        let (mut book, mut wheel, mut intent) = (Book::default(), Wheel::default(), PlayerIntent::default());
+        wheel.step(Asked { down: true, each: 100.0, ..default() }, 1, 4, 0.1);
+        (book.lifted, intent.lent) = (wheel.open(), Some(1.0));
+        assert!(wheel.busy() && book.lifted > 0.0);
+        put_back(&mut book, &mut wheel, &mut intent);
+        assert!(!wheel.busy() && !wheel.seen() && book.lifted == 0.0 && intent.lent.is_none());
     }
 
     #[test]
