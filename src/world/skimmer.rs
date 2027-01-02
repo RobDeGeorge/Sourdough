@@ -87,7 +87,8 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     // No foot goes up before the body has: out of deep water, or into it, a boot would stand beside one's face.
     let hips = eye.y - 0.735;
     let step = |from: Vec3, to: Vec3, t: f32, high: f32| {
-        let t = t.min(((hips - 0.20 - from.y) / (to.y - from.y)).max(0.0));
+        // Only on the way up: with her nose up in the air the place where one got on lies far behind and higher than the seat.
+        let t = if from.y < to.y { t.min(((hips - 0.20 - from.y) / (to.y - from.y)).max(0.0)) } else { t };
         from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t))
     };
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
@@ -744,6 +745,20 @@ pub(crate) fn rider(share: f32, whole: bool, rest: &super::body::Places, eyes: V
 mod tests {
     use super::super::skim::SPRINGS;
     use super::*;
+
+    /// Filmed on 2 January: for as long as she flew one leg lay back along the seat, towards where one had got on.
+    #[test]
+    fn seated_both_feet_stay_on_the_boards_wherever_one_got_on() {
+        for side in [-1.0, 1.0] {
+            for from in [Vec3::new(1.85, 0.0, 0.2), Vec3::new(3.0, 14.0, 80.0), Vec3::new(40.0, -9.0, -60.0), Vec3::new(2.0, 0.49, 30.0)] {
+                let (eye, feet, sits) = gets_on(from * Vec3::new(side, 1.0, 1.0), 1.0);
+                assert!(eye.distance(EYE) < 1e-3 && sits == 1.0);
+                for (foot, s) in feet.iter().zip([-1.0, 1.0]) {
+                    assert!(foot.distance(BOARDS * Vec3::new(s, 1.0, 1.0)) < 1e-2, "{side} {from}: {foot}");
+                }
+            }
+        }
+    }
 
     /// Bevy looks at what a system asks for only when it first runs: twice the same thing stops the game there.
     #[test]
