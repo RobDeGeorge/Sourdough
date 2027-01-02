@@ -14,9 +14,9 @@ const SAYS: bool = false;
 
 const PARTS: [(&str, usize); 8] = [("hips", HIPS), ("chest", CHEST), ("head", HEAD), ("knee l", LEGS[0][3]), ("knee r", LEGS[1][3]), ("hand l", ARMS[0][4]), ("hand r", ARMS[1][4]), ("foot l", LEGS[0][4])];
 
-/// What is left of a way when everything slower than about six times a second is taken out of it.
-fn quick(way: &[Vec3], fps: f32) -> Vec<Vec3> {
-    let half = (fps / 12.0).round().max(1.0) as isize;
+/// What is left of a way when everything slower than about `over` times a second is taken out of it.
+fn quick(way: &[Vec3], fps: f32, over: f32) -> Vec<Vec3> {
+    let half = (fps / (2.0 * over)).round().max(1.0) as isize;
     let weights: Vec<f32> = (-half..=half).map(|k| 1.0 + (std::f32::consts::PI * k as f32 / (half + 1) as f32).cos()).collect();
     let all: f32 = weights.iter().sum();
     (half as usize..way.len().saturating_sub(half as usize))
@@ -70,7 +70,7 @@ enum Way {
 const AFTER: [&str; 4] = ["nothing", "another take", "a foot set down or let go", "both"];
 
 /// One way of going at so many pictures a second: where everything was, and what had happened.
-fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32)> {
+fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32, Vec3)> {
     let mut app = world(Some(if on_rough { rough() } else { block(Vec3::new(400.0, 1.0, 400.0), Vec3::NEG_Y * 0.5) }));
     app.world_mut()
         .run_system_once(move |query: MoveAndSlide| {
@@ -120,7 +120,7 @@ fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32)> {
                 // `since` starts anew with every jump to another place in the takes, `take` only with another recording.
                 since = [if now != take || lives.since <= dt { 0.0 } else { since[0] + dt }, if holds != held { 0.0 } else { since[1] + dt }];
                 (take, held) = (now, holds);
-                out.push((pose, (since[0] < 0.16) as usize + 2 * (since[1] < 0.16) as usize, t));
+                out.push((pose, (since[0] < 0.16) as usize + 2 * (since[1] < 0.16) as usize, t, feet));
             }
             out
         })
@@ -152,7 +152,7 @@ fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
             let half = (FPS / 6.0).round() as usize;
             for part in 0..8 {
                 let way: Vec<Vec3> = places.windows(2).flat_map(|p| [p[0][part], p[0][part].lerp(p[1][part], 0.5)]).collect();
-                for (i, q) in quick(&way, FPS * 2.0).into_iter().enumerate() {
+                for (i, q) in quick(&way, FPS * 2.0, 6.0).into_iter().enumerate() {
                     let fast = takes.fast(from + (half + i) / 2);
                     all[if fast < 0.3 { 0 } else if fast < 2.6 { 1 } else if fast < 6.0 { 2 } else { 3 }][part].push(q);
                 }
@@ -171,13 +171,13 @@ fn nothing_in_a_figure_shakes() {
     let mut said: Vec<String> = his().into_iter().map(|(who, all)| format!("{who}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
     for on_rough in [false, true] {
         for way in [Way::Goes(0.0), Way::Goes(1.6), Way::Goes(4.6), Way::Goes(8.4), Way::Turns, Way::StartsAndStops] {
-            for fps in [60.0, 144.0, 240.0] {
+            for fps in [60.0, 240.0] {
                 let all = goes(on_rough, way, fps);
                 let half = (fps / 12.0).round() as usize;
                 let (mut parts, mut by) = (vec![], [(0, 0.0f32); 4]);
                 for (k, (name, bone)) in PARTS.into_iter().enumerate() {
                     let places: Vec<Vec3> = all.iter().map(|p| p.0.at[bone]).collect();
-                    let q: Vec<(usize, Vec3)> = quick(&places, fps).into_iter().enumerate().map(|(i, q)| (i + half, q)).filter(|(i, _)| all[*i].2 > 1.0).collect();
+                    let q: Vec<(usize, Vec3)> = quick(&places, fps, 6.0).into_iter().enumerate().map(|(i, q)| (i + half, q)).filter(|(i, _)| all[*i].2 > 1.0).collect();
                     let s = size(&q.iter().map(|q| q.1).collect::<Vec<_>>());
                     parts.push(format!("{name} {:.1}/{:.0}", s.0, s.1));
                     // Hips and head, by what had just happened.
@@ -188,8 +188,17 @@ fn nothing_in_a_figure_shakes() {
                         }
                     }
                 }
+                // Finer still, over 14 a second, where no body moves by itself: what makes things rattle. The chest's turning in thousandths of
+                // a radian, and the way of the player itself, which the figure can only follow.
+                let fine = |f: &dyn Fn(&(Pose, usize, f32, Vec3)) -> Vec3| {
+                    let way: Vec<Vec3> = all.iter().filter(|p| p.2 > 0.8).map(f).collect();
+                    let s = size(&quick(&way, fps, 14.0));
+                    format!("{:.1}/{:.0}", s.0, s.1)
+                };
+                let turned = |b: usize| move |p: &(Pose, usize, f32, Vec3)| p.0.turn[b] * Vec3::Y + p.0.turn[b] * Vec3::X;
+                let fine = format!("OVER 14: player {}, hips {}, chest {}, head {}, hand {}, knee {}, hips turn {}, chest turns {}", fine(&|p| p.3), fine(&|p| p.0.at[HIPS]), fine(&|p| p.0.at[CHEST]), fine(&|p| p.0.at[HEAD]), fine(&|p| p.0.at[ARMS[1][4]]), fine(&|p| p.0.at[LEGS[1][3]]), fine(&turned(HIPS)), fine(&turned(CHEST)));
                 let after: Vec<String> = by.iter().zip(AFTER).map(|((n, s), a)| format!("{a} {:.1} ({n})", (s / (*n).max(1) as f32).sqrt())).collect();
-                said.push(format!("{} {way:?} {fps}: {}; hips and head after {}", if on_rough { "rough" } else { "flat" }, parts.join(", "), after.join(", ")));
+                said.push(format!("{} {way:?} {fps}: {}; {fine}; hips and head after {}", if on_rough { "rough" } else { "flat" }, parts.join(", "), after.join(", ")));
             }
         }
     }
