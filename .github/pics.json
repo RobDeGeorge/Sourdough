@@ -1,0 +1,132 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "own",
+   "film": 7.0,
+   "hour": 16,
+   "chooses": [
+    1.5,
+    5.2,
+    -170
+   ]
+  },
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "own-night",
+   "film": 4.0,
+   "hour": 23,
+   "chooses": [
+    1.5,
+    3.4,
+    -170
+   ]
+  },
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "behind",
+   "film": 6.0,
+   "hour": 16,
+   "chooses": [
+    1.5,
+    4.6,
+    -170
+   ],
+   "outside": [
+    2.3,
+    205,
+    14
+   ]
+  },
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "side",
+   "film": 4.0,
+   "hour": 16,
+   "chooses": [
+    1.5,
+    3.4,
+    -170
+   ],
+   "outside": [
+    2.0,
+    50,
+    6
+   ]
+  }
+ ],
+ "as": "spots"
+}
