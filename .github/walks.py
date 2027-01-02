@@ -10,7 +10,7 @@
 Every route the full check takes: the cove's, and the island's where the game opens on it; one that `needs` a switch waits
 for that. What fails is said as a note on the run, which can be read without signing in.
 """
-import glob, json, os, re, subprocess, sys, time
+import glob, json, os, re, signal, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 AT_ONCE = 2       # each world takes up to 4 GB, the machine has 16
@@ -99,6 +99,25 @@ def sieve(program, lot):
 AS = {"photos": "MINDTIDE_PHOTOS", "spots": "MINDTIDE_SPOTS", "people": "MINDTIDE_PEOPLE", "routes": "MINDTIDE_ROUTE"}
 
 
+def draw(command, env, out, wanted, longest=3600, still=45):
+    """Runs the program until it ends. Where the number of pictures is known, it is over as soon as all of them lie there and nothing
+    has changed for a while: now and then the game draws its last picture and does not close, and held a computer for the whole hour."""
+    game, began, seen, since = subprocess.Popen(command, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True), time.time(), None, time.time()
+    while True:
+        try:
+            return game.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        sizes = sorted((f, os.path.getsize(os.path.join(d, f))) for d, _, fs in os.walk("drawn") for f in fs if f.endswith((".png", ".jpg")))
+        if sizes != seen:
+            seen, since = sizes, time.time()
+        done = wanted is not None and len(sizes) >= wanted and all(size for _, size in sizes) and time.time() - since > still
+        if done or time.time() - began > longest:
+            os.killpg(game.pid, signal.SIGKILL)
+            game.wait()
+            return 0 if done else "stopped after an hour"
+
+
 def pics(program, part, parts):
     """{"area": …, "env": {"MINDTIDE_ON": …}, "views": [{"name", "pos", "target", "hour"}, …]}; all of them in one world.
     "as": "spots" films instead, every picture a fixed step of time, however slowly it is drawn; "people" is the character page's figures;
@@ -121,10 +140,7 @@ def pics(program, part, parts):
         env["MINDTIDE_OFFSCREEN"] = "1280x720"
     began, log = time.time(), "walked/pics.log"
     with open(log, "w") as out:
-        try:
-            code = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", program], env=env, stdout=out, stderr=subprocess.STDOUT, timeout=3600).returncode
-        except subprocess.TimeoutExpired:
-            code = "stopped after an hour"
+        code = draw(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", program], env, out, len(mine) if how in ("photos", "people") else None)
     if how == "routes":
         for d, _, fs in list(os.walk("drawn")):
             for f in fs:
