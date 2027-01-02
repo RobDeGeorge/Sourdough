@@ -58,10 +58,10 @@ const HIS_BEST: f32 = 4.5;
 const CATCHES_UP: f32 = 0.13;
 /// So high over the ground a knee is drawn at least in a slide: as thick as it is.
 const KNEE_OVER: f32 = 0.065;
-/// Faster than he ever ran one takes quicker steps and longer ones alike, some four and a half a second at a sprint, and sets the feet further ahead:
+/// Faster than he ever ran one takes quicker steps and longer ones alike, some four and a half a second at a sprint, and sets the feet a little further ahead:
 /// no sprinter's thigh goes more than some 45 degrees behind (K. Clark 2025, doi 10.3389/fspor.2025.1535798).
 const LONGER: f32 = 0.5;
-const SET_AHEAD: f32 = 0.10;
+const SET_AHEAD: f32 = 0.05;
 const FAR_OFF: (f32, f32) = (0.10, 0.34);
 /// Half of what lay between two poses is gone after so many seconds.
 const HALF: f32 = 0.075;
