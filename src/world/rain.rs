@@ -205,7 +205,7 @@ fn fall(
         }
         let rain = &mut *rain;
         let eye = eye.translation;
-        let filter = SpatialQueryFilter::from_excluded_entities(&not_these);
+        let filter = SpatialQueryFilter::from_excluded_entities(&not_these).with_mask(!crate::player::motion::BOUGH);
         // From over the highest roof and the hill above the cave.
         let from = eye.y + 90.0;
         let mut left = RAYS;

@@ -144,6 +144,7 @@ mod stones;
 mod surf;
 mod tables;
 pub mod tide;
+mod still_solid;
 pub mod strewn;
 #[allow(dead_code)] // dolphins, jellyfish and the mermaid are not joined to the game yet
 mod animals;
