@@ -456,7 +456,7 @@ fn ride(
         let landed = her.sledge.step(&feel, go, under, afloat, dt);
         // A kick close over something: what lies there is blown away in a ring.
         let low = her.sledge.pos.y - under.into_iter().fold(f32::MIN, f32::max);
-        if her.sledge.kicked > was.kicked && low < RING {
+        if her.sledge.since < was.since && low < RING {
             let strong = 1.0 - 0.6 * low / RING;
             let mid = her.sledge.pos.with_y(under.into_iter().sum::<f32>() / 4.0 + 0.06);
             for i in 0..12 {
@@ -591,8 +591,8 @@ fn falls_behind(was: f32, rises: f32, dt: f32) -> f32 {
 }
 
 /// How far back from `from` the eye can stand, `want` at most: by the big ship's rule, along the line it really stands on.
-fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
-    let way = back + Vec3::Y * ABOVE;
+fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, rises: f32, want: f32) -> f32 {
+    let way = back + Vec3::Y * rises;
     let long = way.length().max(0.1);
     super::ship::eye_has(space, filter, from, way, want * long, [0.9, 0.8]) / long
 }
@@ -604,7 +604,7 @@ fn view(
     mut outlook: ResMut<Outlook>,
     mut cabin: ResMut<Cabin>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Skimmer>)>,
-    space: SpatialQuery,
+    (space, sea): (SpatialQuery, Sea),
     player: Single<Entity, With<Player>>,
     hers: Query<(&Skimmer, &Transform)>,
     bars: Query<&Transform, (With<Bar>, Without<Skimmer>, Without<PlayerCamera>)>,
@@ -637,14 +637,22 @@ fn view(
     kept.0 += (0.16 * fast * fast + 0.14 * kick - kept.0) * (1.0 - (-if kick > 0.0 { 12.0 } else { 5.0 } * dt).exp());
     kept.2 = falls_behind(kept.2, if s.aloft > 0.0 { s.vel.y } else { 0.0 }, dt);
     let mut want = if her.outside { 5.6 + 2.2 * fast + 1.8 * kick } else { 0.0 };
+    // What she flies ahead of the view is part of the line the eye stands on: pulled in close it is all but nothing.
+    let rises = if her.outside { ABOVE - kept.2 / want } else { ABOVE };
     if her.outside {
-        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), want);
+        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), rises, want);
     }
     kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 10.0 } else { 3.0 } * dt).exp());
+    let mut above = kept.1 * rises;
+    if her.outside {
+        // The sea stops no ball: over it the eye is held by hand.
+        let eye = at.transform_point(EYE) + *camera.back() * kept.1 + Vec3::Y * above;
+        above += sea.surface(eye).map_or(0.0, |water| (water + 0.4 - eye.y).max(0.0));
+    }
     let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
     *outlook = Outlook {
         behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
-        above: kept.1 * ABOVE - if her.outside { kept.2 } else { 0.0 },
+        above,
         // The horizon tips with her, but less than she does.
         lean: s.roll * if her.outside { 0.15 } else { 0.45 },
         shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
