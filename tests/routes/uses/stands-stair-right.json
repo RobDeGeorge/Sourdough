@@ -1,0 +1,138 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    15.652,
+    6.6,
+    15.579
+   ],
+   "to": [
+    15.652,
+    15.579
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "up to stop 1",
+   "to": [
+    16.464,
+    17.241
+   ],
+   "expect": "reach",
+   "from": [
+    15.652,
+    6.6,
+    15.579
+   ],
+   "through": [
+    [
+     15.575,
+     15.998
+    ],
+    [
+     15.843,
+     16.743
+    ]
+   ]
+  },
+  {
+   "name": "stands at stop 1, facing up the stair",
+   "to": [
+    16.464,
+    17.241
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      24.0,
+      0
+     ],
+     "seconds": 5.5
+    }
+   ],
+   "outside": [
+    2.3,
+    -130,
+    38,
+    0.0833
+   ]
+  },
+  {
+   "name": "up to stop 2",
+   "to": [
+    16.587,
+    17.29
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "stands at stop 2, facing up the stair",
+   "to": [
+    16.587,
+    17.29
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      18.9,
+      0
+     ],
+     "seconds": 5.5
+    }
+   ],
+   "outside": [
+    2.3,
+    -130,
+    38,
+    0.0833
+   ]
+  },
+  {
+   "name": "up to stop 3",
+   "to": [
+    17.252,
+    17.359
+   ],
+   "expect": "reach",
+   "through": [
+    [
+     16.888,
+     17.359
+    ]
+   ]
+  },
+  {
+   "name": "stands at stop 3, facing the middle",
+   "to": [
+    17.252,
+    17.359
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      263.0,
+      0
+     ],
+     "seconds": 5.5
+    }
+   ],
+   "outside": [
+    2.3,
+    -25,
+    38,
+    0.0833
+   ]
+  }
+ ]
+}
