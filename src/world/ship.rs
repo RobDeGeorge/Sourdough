@@ -18,7 +18,8 @@ use super::grove::Growing;
 use super::felling;
 use super::timber::{self, Timber};
 use super::day::Now;
-use super::flight::{CRUISE, Craft, EDGE, FASTEST, Feels, Felt, Footing, Helm, Rest};
+use super::ships::Ships;
+use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
 use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
@@ -882,7 +883,7 @@ const TELLS: f32 = 1.5;
 
 fn fly(
     time: Res<Time>,
-    (mut aboard, switches, feel): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>),
+    (mut aboard, switches, feel, moved): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>, Option<Res<Ships>>),
     intent: Res<PlayerIntent>,
     space: SpatialQuery,
     sea: Sea,
@@ -911,8 +912,9 @@ fn fly(
         let cold = !mine && ship.craft.footing == Footing::Ground && ship.craft.power < 0.01 && ship.craft.sag.abs() < 0.001;
         let water = sea.surface(ship.craft.pos);
         // Round the island there is sea bed for twice as far.
-        if mine && let Some(feel) = &feel {
-            ship.craft.feels = Feels::of(feel);
+        if mine {
+            let (flies, _) = Ships::if_on(moved.as_deref(), &switches);
+            ship.craft.feels = feel.as_ref().map_or(flies, |feel| flies.seen(feel));
         }
         ship.craft.edge = if area.def.tiles && switches.on("ship_dives") { FAR_OUT } else { EDGE };
         // Parked and cold, she needs looking after only when the sea comes in.
@@ -962,6 +964,10 @@ fn fly(
                             in_wood = true;
                         }
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
+                        #[cfg(feature = "autotest")]
+                        if std::env::var("MINDTIDE_HELD").is_ok() {
+                            println!("HELD solid {} part {place:.1} at {:.2} out {:.2} deep {deep:.2} knock {knock:.2} wood {}", hit.entity, hit.point1, hit.normal1, timber::is_wood(hit.point1, &wood));
+                        }
                         let into = -(turn.inverse() * hit.normal1);
                         ship.hurts.push((knock, if place.x == 0.0 { place + into * wide } else { place }));
                         if knock > hard.max(TELLS) {
@@ -982,6 +988,10 @@ fn fly(
                 let free = ship.craft;
                 let (hit, against) = timber::stopped_by(&mut ship.craft, came, &wood);
                 struck = hit;
+                #[cfg(feature = "autotest")]
+                if std::env::var("MINDTIDE_HELD").is_ok() && let Some(b) = against {
+                    println!("HELD wood at {:.2} thick {:.3} hit {hit:.2} grown {}", b.truncate(), b.w, grown.as_ref().is_some_and(|g| g.wood(b.truncate(), 0.01).into_iter().any(|w| w.truncate().distance(b.truncate()) < 0.01)));
+                }
                 let Some(ball) = against else { break };
                 let Some(lost) = grown.as_mut().and_then(|g| felling::yields(g, ball, hit, free.vel, by, &mut rammed)) else { break };
                 ship.craft = free;
@@ -1000,6 +1010,10 @@ fn fly(
             }
             let asks = mine && (helm.ahead.abs() > 0.3 || helm.rise > 0.3);
             ship.gives = ship.wedged.gives(asks, ship.craft.pos, in_wood, dt);
+            #[cfg(feature = "autotest")]
+            if std::env::var("MINDTIDE_HELD").is_ok() && mine {
+                println!("HELD now {t:.2} pos {:.2} vel {:.2} bow {:.2} high {:.2} ahead {:.1} in_wood {in_wood} gives {} {:?}", ship.craft.pos, ship.craft.vel, ship.craft.heading, ship.high, helm.ahead, ship.gives, ship.wedged);
+            }
             if struck > hard.max(TELLS) {
                 blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
             }
@@ -1313,7 +1327,7 @@ pub(super) fn outlook(
     let rough = ship.shaken + if out { 0.0 } else { 0.004 * c.power + 0.010 * fast * fast };
     // The burner: while it still gains one is pressed back, and at full speed one sees wider.
     let push = if c.boost && switches.on("ship_dash") { c.burn * (1.0 - c.vel.length() / c.feels.hurry).max(0.0) * smooth((c.vel.length() - 4.0) / 10.0) } else { 0.0 };
-    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - CRUISE) / (c.feels.hurry - CRUISE)) } else { 0.0 };
+    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - c.feels.cruise) / (c.feels.hurry - c.feels.cruise)) } else { 0.0 };
     let rough = rough + 0.35 * push + 0.12 * dash;
     let wide = c.feels.wider * dash;
     view.wide += (wide - view.wide) * (1.0 - (-5.0 * dt).exp());
