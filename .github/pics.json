@@ -1,0 +1,94 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "taps",
+   "film": 7.0,
+   "hour": 16,
+   "seconds": [
+    3.3,
+    4.4,
+    4.75,
+    5.1
+   ]
+  },
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "own",
+   "film": 8.4,
+   "hour": 16,
+   "chooses": [
+    3.3,
+    7.0,
+    -170
+   ]
+  },
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "own-night",
+   "film": 6.6,
+   "hour": 23,
+   "chooses": [
+    3.3,
+    5.2,
+    -170
+   ]
+  }
+ ],
+ "as": "spots"
+}
