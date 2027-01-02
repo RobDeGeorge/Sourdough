@@ -1026,10 +1026,12 @@ impl Lives {
                     let heel = ground(at - ahead * SOLE);
                     let falls = heel.0 - under.0;
                     let (along, aside) = if under.1 == Vec3::ZERO { (0.0, 0.0) } else { (rises(under.1, ahead), rises(under.1, ahead.cross(Vec3::Y))) };
-                    let along = if heel.1 != Vec3::ZERO && falls.abs() < SOLE * 1.2 && (falls / SOLE + along).abs() < 0.6 { -falls / SOLE } else { along };
+                    // One and the same slope under both, and not the next step of a stair.
+                    let even = heel.1 != Vec3::ZERO && (falls / SOLE + along).abs() < 0.45;
+                    let along = if even { -falls / SOLE } else { along };
                     let (pitch, roll) = (along.atan().clamp(-ANKLE.0, ANKLE.0), aside.atan().clamp(-ANKLE.1, ANKLE.1));
                     // What the ankle does not do: the heel would be in the hill.
-                    stands_up = if row.heel[leg] && heel.1 != Vec3::ZERO && falls < SOLE * 1.2 { (falls + pitch.tan() * SOLE).clamp(0.0, 0.10) } else { 0.0 };
+                    stands_up = if row.heel[leg] && even { (falls + pitch.tan() * SOLE).clamp(0.0, 0.10) } else { 0.0 };
                     (Vec3::Y - ahead * pitch.tan() - ahead.cross(Vec3::Y) * roll.tan()).normalize_or(Vec3::Y)
                 } else {
                     Vec3::Y.lerp(under.1, 0.8).normalize_or(Vec3::Y)
@@ -1097,19 +1099,26 @@ impl Lives {
         // No leg goes through the other: the one that bears nobody goes round it, out from the hip.
         if self.clear && !m.sliding {
             let free = [0, 1].map(|l| self.feet[l].held.is_none());
-            for _ in 0..5 {
+            // Not all at once: it swings out before it is there, and no faster than a leg does.
+            let mut left_to_go = 4.0 * dt;
+            for _ in 0..4 {
                 let [left, right] = [0, 1].map(|l| {
                     let [_, thigh, _, shin, foot, toe] = LEGS[l];
                     let hip = hips + own[0] * part(HIPS, thigh);
                     let (bend, ankle) = knee(hip, ankles[l], part(thigh, shin).length(), part(shin, foot).length(), turn * self.feet[l].points);
                     [hip.lerp(bend, 0.4), bend, ankle, ankle + out.turn[foot] * part(foot, toe)]
                 });
-                let over = meets(&left, &right) + self.wide;
+                let over = (meets(&left, &right) + self.wide + 0.015).min(left_to_go);
                 if over < 0.001 || free == [false; 2] {
                     break;
                 }
+                left_to_go -= over;
                 for l in (0..2).filter(|l| free[*l]) {
                     let by = turn * Vec3::X * side(l) * over * if free == [true; 2] { 0.5 } else { 1.0 };
+                    // At an edge it rather stands close than beside it.
+                    if slow && !bears(self.feet[l].was + by) {
+                        continue;
+                    }
                     ankles[l] += by;
                     self.feet[l].was += by;
                     self.feet[l].off.0 += by;
