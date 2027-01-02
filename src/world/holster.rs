@@ -38,8 +38,17 @@ pub struct OnBody {
     from_bag: Option<&'static str>,
     /// Seen from outside somebody stands with soft knees, and their eyes are lower than the eye that looks: what they hold goes with them.
     pub sunk: Vec3,
+    /// Of that, what the lowered eyes are to blame for.
+    low: Vec3,
+    /// What has its butt at the shoulder, and how far it is there.
+    shoulders: Option<&'static str>,
+    at_shoulder: f32,
     /// One's left arm is not yet where something wants it: until then no glove but that arm's own is to be seen.
     pub reaches: bool,
+    /// How far the left shoulder is to be ahead for what is in the hand, seen from outside.
+    pub turned: f32,
+    /// What is in the hand.
+    hand: Option<&'static str>,
 }
 
 /// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
@@ -78,13 +87,34 @@ impl OnBody {
     }
 
     /// Where the eyes of the body are, which is seen from `outside`, against the one that looks.
-    pub fn sinks(&mut self, outside: bool, body: &Body, rest: &Places, eyes: Vec3, eye: Vec3, dt: f32) {
-        let to = if outside { (body.at[HEAD] + body.turn[HEAD] * (eyes - rest[HEAD]) - eye).clamp_length_max(0.35) } else { Vec3::ZERO };
-        self.sunk = self.sunk.lerp(to, 1.0 - (-12.0 * dt).exp());
+    pub fn sinks(&mut self, outside: bool, body: &Body, rest: &Places, eyes: Vec3, eye: &Transform, dt: f32) {
+        let to = if outside { (body.at[HEAD] + body.turn[HEAD] * (eyes - rest[HEAD]) - eye.translation).clamp_length_max(0.35) } else { Vec3::ZERO };
+        let much = 1.0 - (-12.0 * dt).exp();
+        self.low = self.low.lerp(to, much);
+        let held = self.hand.filter(|_| outside).filter(|n| holds::of(n).is_some_and(|it| it.outside.is_some()));
+        self.turned = held.and_then(holds::of).and_then(|it| it.outside).map_or(0.0, |h| h.turned);
+        // What was at the shoulder last is that until it has left it.
+        self.shoulders = held.or(self.shoulders);
+        self.at_shoulder += (if held.is_some() { 1.0 } else { 0.0 } - self.at_shoulder) * much;
+    }
+
+    /// After `tell`, whose body it takes: how what is in the hand goes with the body, and a gun with the shoulder.
+    pub fn settles(&mut self, look: Quat) {
+        self.sunk = self.low;
+        let Some(name) = self.shoulders.filter(|_| self.at_shoulder > 1e-3) else { return };
+        let (Some(how), Some((_, body, _))) = (holds::of(name).and_then(|it| it.outside), self.was.back()) else { return };
+        let level = self.eye.rotation;
+        let by = how.moves(body, level.inverse() * look, super::draw::manner(name).rest, |at, round| self.bulk.inside(body, at, round));
+        self.sunk = self.low.lerp(level * by, self.at_shoulder).clamp_length_max(0.6);
     }
 
     /// `many` long things are seen on the back and one at the belt, those one used last; whatever is in the hand keeps its place.
     fn order(&mut self, carried: &[&'static str], hand: Option<&'static str>, many: usize) {
+        self.hand = hand;
+        // What was taken from the bag hangs on the back once it is put away.
+        if hand.is_none() {
+            self.from_bag = None;
+        }
         self.last.retain(|n| carried.contains(n));
         self.last.extend(carried.iter().filter(|n| !self.last.contains(n)).copied().collect::<Vec<_>>());
         if let Some(name) = hand.filter(|n| self.last.first() != Some(n)) {
@@ -200,6 +230,10 @@ mod tests {
         // From the bag: it takes the place of what was used longest ago.
         holds(&mut on, Some("Laser_Rifle"));
         assert!(on.from_bag == Some("Laser_Rifle") && on.out == ["Laser_Rifle", "Axe", "Portal_Gun"], "{:?}", on.out);
+        // Put away and taken up again it comes from the back, for there it hangs now.
+        holds(&mut on, None);
+        holds(&mut on, Some("Laser_Rifle"));
+        assert!(on.from_bag.is_none());
         holds(&mut on, Some("Axe"));
         assert!(on.from_bag.is_none() && on.out == ["Axe", "Laser_Rifle", "Portal_Gun"], "{:?}", on.out);
         // The glass is in its pouch and takes no place on the back.
