@@ -35,7 +35,7 @@ use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Squa
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::PlayerCamera;
-use crate::player::motion::{Motion, TRUNK};
+use crate::player::motion::{BOUGH, Motion, TRUNK};
 use crate::feel::Feel;
 use crate::recipes::Recipe;
 use crate::state::AppState;
@@ -48,6 +48,8 @@ const TALL: f32 = 14.0;
 const CLUMPS: f32 = 230.0;
 /// Metres within which they can be walked into.
 const SOLID: f32 = 36.0;
+/// The same for their boughs, along the ground: no crown that one can climb is wider than half of it.
+const CROWNS: f32 = 16.0;
 /// The browser has one thread: there they are made between two pictures, for so many seconds.
 const PER_FRAME: f32 = 0.002;
 /// MINDTIDE_ONETHREAD does the same elsewhere, to measure one against the other.
@@ -301,6 +303,8 @@ struct One {
     lines: (Further, f32),
     parts: Vec<(u8, Entity)>,
     solid: Option<Entity>,
+    /// What holds one up there, while one is near: `Timber::crown`.
+    crown: Option<Entity>,
 }
 
 #[derive(Default)]
@@ -312,7 +316,7 @@ struct Made {
 impl Made {
     fn clear(&mut self, commands: &mut Commands) {
         self.drawn.drain(..).for_each(|e| commands.entity(e).despawn());
-        self.ones.drain(..).flat_map(|o| o.parts.into_iter().map(|p| p.1).chain(o.solid)).for_each(|e| commands.entity(e).despawn());
+        self.ones.drain(..).flat_map(|o| o.parts.into_iter().map(|p| p.1).chain(o.solid).chain(o.crown)).for_each(|e| commands.entity(e).despawn());
     }
 }
 
@@ -526,7 +530,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         model.solid = collision::collider(shape, solid);
                     }
                     if material == "Bark" {
-                        model.wood = Timber::of(solid);
+                        model.wood = Timber::with_crown(solid);
                         let lowest = |mesh: &Mesh| -> Vec<Vec3> { mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect() };
                         let corners = lowest(mesh);
                         model.ends_below = foot.is_some();
@@ -709,6 +713,32 @@ fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square
     }
 }
 
+/// For the list of low boughs (note 183): how high the lowest one of 8 cm hangs over the ground right under it, as the tree stands and
+/// turned by each eighth; and where that is.
+#[cfg(feature = "autotest")]
+fn boughs_over_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, kind: &str) {
+    let size = place.scale.x;
+    let boughs = loop {
+        // Nobody draws from this thread, and the others are done in a second or two.
+        match model.wood.low_boughs(size, 6.0) {
+            Some(boughs) => break boughs,
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    };
+    let lowest = |eighth: u32| {
+        let turned = Transform { rotation: place.rotation * Quat::from_rotation_y(eighth as f32 * std::f32::consts::FRAC_PI_4), ..*place };
+        let over_it = |b: &Vec4| {
+            let at = turned.transform_point(b.truncate());
+            let p = at.xz() + offset;
+            (p.min_element() >= 0.0 && p.max_element() <= over.wide as f32).then(|| (at.y - b.w * size - points.spot(p, over.wide as f32, steps).high, at.xz()))
+        };
+        boughs.iter().filter_map(over_it).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((99.0, place.translation.xz()))
+    };
+    let all: Vec<(f32, Vec2)> = (0..8).map(lowest).collect();
+    let (at, bough, turns) = (least.as_vec2() + place.translation.xz(), least.as_vec2() + all[0].1, all.iter().map(|a| format!("{:.2}", a.0)).collect::<Vec<_>>().join(" "));
+    println!("BOUGH {kind} {:.1} {:.1} size {size:.2} at {:.1} {:.1} turns {turns}", at.x, at.y, bough.x, bough.y);
+}
+
 fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways, felled: &HashSet<IVec2>) -> Grown {
     let began = Instant::now();
     let points = land.points();
@@ -750,6 +780,10 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
             #[cfg(feature = "autotest")]
             if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
                 clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind, ways.under);
+            }
+            #[cfg(feature = "autotest")]
+            if std::env::var("MINDTIDE_BOUGHS").is_ok() && !model.bark.is_empty() {
+                boughs_over_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, &ways.rules[s.rule].kind);
             }
             grown.ones.push((name, (s.rule, which), place, tag));
             continue;
@@ -805,7 +839,7 @@ fn lift(mut growing: ResMut<Growing>, origin: Res<Origin>, mut moved: MessageRea
         for one in growing.lots.values_mut().chain(growing.old.values_mut()).flat_map(|m| &mut m.ones) {
             let Some((by, _)) = m.at(one.at.translation.xz() - off) else { continue };
             one.at.translation.y += by;
-            for part in one.parts.iter().map(|p| &p.1).chain(&one.solid) {
+            for part in one.parts.iter().map(|p| &p.1).chain(&one.solid).chain(&one.crown) {
                 if let Ok(mut at) = drawn.get_mut(*part) {
                     at.translation.y += by;
                 }
@@ -919,7 +953,7 @@ fn stand(
         tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None });
+        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None, crown: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
             let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
@@ -1109,7 +1143,7 @@ impl Growing {
         self.coming.retain(|lot, _| !lot.holds(name));
         for made in self.lots.values_mut().chain(self.old.values_mut()) {
             for one in made.ones.extract_if(.., |o| o.name == name) {
-                one.parts.into_iter().map(|p| p.1).chain(one.solid).for_each(|e| commands.entity(e).despawn());
+                one.parts.into_iter().map(|p| p.1).chain(one.solid).chain(one.crown).for_each(|e| commands.entity(e).despawn());
             }
         }
     }
@@ -1152,8 +1186,9 @@ impl Model {
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>), mut turn: Local<usize>, (mut made_for, mut stood): (Local<Option<(bool, TreesRecipe)>>, Local<Vec3>)) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state, switches): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>, Option<Res<Switches>>), mut turn: Local<usize>, (mut made_for, mut stood): (Local<Option<(bool, TreesRecipe)>>, Local<Vec3>)) {
     let _watch = super::survey::watch("step");
+    let boughs = switches.is_some_and(|s| s.on("boughs_hold"));
     let at = eye(&area, &player);
     // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
     let unseen = super::tiles::unseen(&state);
@@ -1270,6 +1305,15 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             }
             one.level = now;
         }
+        // By the ground plan: on top of a redwood its foot is forty metres off.
+        let beside = (one.at.translation - at).xz().length();
+        if one.crown.is_none() && beside < CROWNS && large > 0.3 && boughs && let Some(shape) = model.wood.crown() {
+            // Blows, shots and what is thrown meet it as well; whoever asks for DEFAULT alone does not know of it.
+            let layers = CollisionLayers::new(BOUGH, LayerMask::ALL);
+            one.crown = Some(commands.spawn(((InArea, Layer::Trees), Name::new("Boughs"), RigidBody::Static, layers, shape.clone(), one.at)).id());
+        } else if (beside > CROWNS * 1.3 || !boughs) && let Some(crown) = one.crown.take() {
+            commands.entity(crown).despawn();
+        }
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
             one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, CollisionLayers::new(LayerMask::DEFAULT | TRUNK, LayerMask::ALL), c, one.at)).id());
@@ -1355,7 +1399,7 @@ mod tests {
         // The same place, seen from the larger square round it.
         let large = square.under(FAR).least();
         assert_eq!(name_of(large, Vec3::new(3.25, 5.0, 7.5) + (least - large).as_vec2().extend(0.0).xzy()), names[0]);
-        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None };
+        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None, crown: None };
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
@@ -1459,7 +1503,7 @@ mod tests {
             for side in -9..=9 {
                 let way = Quat::from_rotation_y(side as f32 * 0.035) * Vec3::NEG_Z;
                 let at = Transform::from_translation(way * off);
-                ones.push(One { name: IVec2::new(n as i32, side), model: (0, (n + side.unsigned_abs() as usize) % 3), at, roots: 0, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None });
+                ones.push(One { name: IVec2::new(n as i32, side), model: (0, (n + side.unsigned_abs() as usize) % 3), at, roots: 0, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None, crown: None });
             }
         }
         growing.lots.insert(Lot { square: Square { wide: 32, x: 0, y: 0 }, how: How::Each }, Made { drawn: vec![], ones });

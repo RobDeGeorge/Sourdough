@@ -13,6 +13,8 @@ use super::flight::Craft;
 
 /// Thinner wood than this, half through, gives way.
 const THIN: f32 = 0.055;
+/// Half through: a bough so thick holds whoever steps on it. Eight centimetres in all.
+const HOLDS: f32 = 0.04;
 /// How far apart the balls lie.
 const APART: f32 = 0.3;
 /// Nothing thicker than this is measured.
@@ -34,10 +36,19 @@ pub const REACH: f32 = 5.0;
 /// The thick wood of one tree as it was drawn: balls, middle and radius. Worked out beside the
 /// pictures; until then it is empty.
 #[derive(Component, Clone, Default)]
-pub struct Timber(Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Vec<Vec4>>>);
+pub struct Timber(Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Collider>>);
 
 impl Timber {
     pub fn of(bark: &Mesh) -> Self {
+        Self::worked_out(bark, false)
+    }
+
+    /// The same, and what one can stand on up there: `crown`.
+    pub fn with_crown(bark: &Mesh) -> Self {
+        Self::worked_out(bark, true)
+    }
+
+    fn worked_out(bark: &Mesh, climbed: bool) -> Self {
         let it = Self::default();
         let Ok(faces) = bark.triangles() else {
             // Nothing will come of it: whoever waits for that need not wait for ever.
@@ -45,11 +56,19 @@ impl Timber {
             drop(it.0.set(vec![]));
             return it;
         };
-        let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), (it.0.clone(), it.1.clone()));
+        let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), (it.0.clone(), it.1.clone(), it.2.clone()));
         AsyncComputeTaskPool::get()
             .spawn(async move {
                 let all = balls(&faces);
                 drop(to.1.set(trunk(&all)));
+                if climbed {
+                    let since = std::time::Instant::now();
+                    let holds = crown(&faces, &all);
+                    debug!("a crown: {} of {} faces hold, {:.1} ms on another thread", holds.len(), faces.len(), since.elapsed().as_secs_f32() * 1e3);
+                    if let Some(shape) = shell(&holds) {
+                        drop(to.2.set(shape));
+                    }
+                }
                 drop(to.0.set(all));
             })
             .detach();
@@ -73,6 +92,22 @@ impl Timber {
         drop(it.1.set(default()));
         drop(it.0.set(default()));
         it
+    }
+
+    /// Trunk and thick boughs above where a head reaches, before its size. None until that is worked out, and where there are none.
+    pub(super) fn crown(&self) -> Option<&Collider> {
+        self.2.get()
+    }
+
+    /// Its boughs that hold somebody and hang no higher than this over its foot, in a tree of such a size: balls, before that size.
+    /// The trunk is none of them. None until that is worked out.
+    #[cfg(feature = "autotest")]
+    pub(super) fn low_boughs(&self, size: f32, below: f32) -> Option<Vec<Vec4>> {
+        let trunk = self.1.get()?;
+        let ones = self.0.get()?.iter().filter(|b| b.w * size >= HOLDS && b.y * size < below && !trunk.contains(b));
+        // Close to the trunk nobody walks: that is the foot of a bough.
+        let off = |b: &&Vec4| trunk.iter().filter(|t| (t.y - b.y).abs() < 0.6).all(|t| t.xz().distance(b.xz()) * size > t.w * size + 0.45);
+        Some(ones.filter(off).copied().collect())
     }
 
     /// Half the thickness of the trunk where one would lay hands on it, before its size. None until that is worked out.
@@ -130,6 +165,33 @@ fn balls(faces: &[[Vec3; 3]]) -> Vec<Vec4> {
         }
     }
     cells.into_values().map(|(sum, many)| sum / many).collect()
+}
+
+/// The faces of a tree that hold somebody: above where a head reaches, on wood that is thick enough. Which bough a face belongs to
+/// the nearest ball says, by its surface. So they are as they look, and the twigs on them are open.
+fn crown(faces: &[[Vec3; 3]], balls: &[Vec4]) -> Vec<[Vec3; 3]> {
+    let cell = |p: Vec3| (p / APART).floor().as_ivec3();
+    let mut cells: HashMap<IVec3, Vec<Vec4>> = default();
+    for b in balls {
+        // A thick one is asked for from all round it.
+        let (least, most) = (cell(b.truncate() - b.w - APART), cell(b.truncate() + b.w + APART));
+        for (x, y, z) in (least.x..=most.x).flat_map(|x| (least.y..=most.y).flat_map(move |y| (least.z..=most.z).map(move |z| (x, y, z)))) {
+            cells.entry(IVec3::new(x, y, z)).or_default().push(*b);
+        }
+    }
+    let off = |p: Vec3, b: &Vec4| (p.distance(b.truncate()) - b.w).abs();
+    let holds = |f: &[Vec3; 3]| {
+        let middle = (f[0] + f[1] + f[2]) / 3.0;
+        let near = cells.get(&cell(middle)).and_then(|all| all.iter().min_by(|a, b| off(middle, a).total_cmp(&off(middle, b))));
+        near.is_some_and(|b| b.w >= HOLDS && off(middle, b) < APART)
+    };
+    // What has a corner lower down is solid already: `lower_part` in collision.rs.
+    faces.iter().filter(|f| f.iter().all(|p| p.y >= super::collision::TRUNK_TOP) && holds(f)).copied().collect()
+}
+
+fn shell(faces: &[[Vec3; 3]]) -> Option<Collider> {
+    let corners = (0..faces.len() as u32).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect();
+    (!faces.is_empty()).then(|| Collider::trimesh(faces.iter().flatten().copied().collect(), corners))
 }
 
 /// Of the balls at each height, the thickest and what comes close to it: several trunks may stand on one foot.
@@ -253,7 +315,30 @@ pub fn slip(craft: &mut Craft) {
     craft.vel = craft.vel.clamp_length_max(SLOWLY);
 }
 
-/// What gives way is boughs and no trunk: she comes out where it is free, and not through a tree.
+/// The top of a stump, or what lies there broken, this far over her middle at most: she gets over it.
+const OVER: f32 = 2.0;
+/// So fast it lifts her, and so much it takes from her speed, in metres a second and a second.
+const LIFTS: f32 = 2.5;
+const DRAGS: f32 = 12.0;
+
+/// Whether she gets over what stands broken there and ends so high. What is higher stops her like a trunk.
+pub fn is_low(craft: &Craft, top: f32) -> bool {
+    top - craft.pos.y <= OVER
+}
+
+/// She breaks trees at the height of her own wings. Coming back, the stumps stood just there and held her like a wall, although
+/// she had broken them herself. Over those she goes, slower: one tick of it.
+pub fn gets_over(craft: &mut Craft, dt: f32) {
+    let level = craft.vel.with_y(0.0);
+    let fast = level.length();
+    if fast > SLOWLY {
+        craft.vel -= level / fast * (DRAGS * dt).min(fast - SLOWLY);
+    }
+    // Never faster upwards than she rises anyway.
+    craft.vel.y = craft.vel.y.max((craft.vel.y + 2.0 * DRAGS * dt).min(LIFTS));
+}
+
+/// What gives way is boughs and no trunk that still grows, only what she has broken: she comes out where it is free, and not through a tree.
 pub fn only_trunks(wood: &mut Vec<Vec4>) {
     wood.retain(|b| b.w > BOUGH);
 }
@@ -290,6 +375,27 @@ mod tests {
     use crate::world::flight::{FASTEST, Footing, Helm, SURGE};
 
     const DT: f32 = 1.0 / 60.0;
+
+    /// A trunk of six metres with a thick bough and a thin one: one stands on the first and goes through the second.
+    #[test]
+    fn thick_boughs_hold_and_twigs_give_way() {
+        let rod = |from: Vec3, to: Vec3, wide: f32| {
+            let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize());
+            let ring = |at: Vec3, i: usize| at + turn * (Quat::from_rotation_y(i as f32 * std::f32::consts::TAU / 8.0) * Vec3::X * wide);
+            let many = ((to - from).length() / 0.25).ceil() as usize;
+            (0..many).flat_map(|k| (0..8).map(move |i| (k, i))).flat_map(|(k, i)| {
+                let (a, b) = (from.lerp(to, k as f32 / many as f32), from.lerp(to, (k + 1) as f32 / many as f32));
+                [[ring(a, i), ring(b, i), ring(a, i + 1)], [ring(a, i + 1), ring(b, i), ring(b, i + 1)]]
+            }).collect::<Vec<_>>()
+        };
+        let faces = [rod(Vec3::ZERO, Vec3::Y * 6.0, 0.15), rod(Vec3::Y * 4.0, Vec3::new(2.5, 4.0, 0.0), 0.06), rod(Vec3::Y * 5.0, Vec3::new(-2.5, 5.0, 0.0), 0.025)].concat();
+        let shape = shell(&crown(&faces, &balls(&faces))).expect("something holds");
+        let meets = |x: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(x, 8.0, 0.0), Vec3::NEG_Y, 8.0, true).map(|(far, _)| 8.0 - far);
+        assert!((1..=9).map(|i| meets(i as f32 * 0.25)).all(|up| up.is_some_and(|up| (up - 4.06).abs() < 0.03)), "the thick one");
+        assert!((2..=9).all(|i| meets(i as f32 * -0.25).is_none()), "the thin one");
+        let across = |y: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.0, y, 3.0), Vec3::NEG_Z, 6.0, true).is_some();
+        assert!(across(3.2) && across(5.6) && !across(1.0), "the trunk, where no other shape is");
+    }
 
     #[test]
     fn whoever_is_wedged_comes_free_and_nobody_else_flies_through_trees() {
@@ -454,5 +560,24 @@ mod tests {
             stop(&mut c, was, &wood);
         }
         assert!(c.pos.xz().length() > 5.0 || c.pos.y > 9.0, "still at {}", c.pos);
+    }
+
+    #[test]
+    fn over_the_stump_she_left_she_comes_back() {
+        let dt = 1.0 / 64.0;
+        for fast in [2.0, 4.8, 30.0] {
+            let mut craft = Craft::resting(Vec3::Y * 8.0, 0.0);
+            craft.vel = Vec3::NEG_Z * fast;
+            for _ in 0..32 {
+                let was = craft.vel;
+                assert!(is_low(&craft, 9.2), "a stump at her wings held her");
+                gets_over(&mut craft, dt);
+                assert!(craft.vel.distance(was) < 0.5, "a jerk: {was} to {}", craft.vel);
+                craft.pos += craft.vel * dt;
+            }
+            assert!(craft.vel.z <= -fast.min(SLOWLY) + 0.01, "{fast} m/s, then {}", craft.vel);
+            assert!(craft.pos.y > 8.8 && craft.vel.y <= LIFTS, "not lifted: {}", craft.pos);
+        }
+        assert!(!is_low(&Craft::resting(Vec3::Y * 8.0, 0.0), 10.5), "through what stands over her");
     }
 }
