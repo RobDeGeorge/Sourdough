@@ -166,8 +166,12 @@ fn set_up(
         .spawn(((InArea, Layer::People), Name::new("Air_Step_Band"), Band, Transform::default(), Visibility::Hidden))
         .with_children(|band| {
             // Along z, as it is drawn out of its ring.
-            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - THICK, ROUND), BROAD))), MeshMaterial3d(metal)));
-            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.006))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - THICK, ROUND), BROAD))), MeshMaterial3d(metal.clone())));
+            // A small lens in a mount of the same metal: it stands out of it by a millimetre.
+            let out = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+            band.spawn((Mesh3d(meshes.add(Cylinder::new(0.0062, 0.0036))), MeshMaterial3d(metal), Transform::from_xyz(-ROUND, 0.0, 0.0).with_rotation(out)));
+            let lens = Transform::from_xyz(-ROUND - 0.0018, 0.0, 0.0).with_scale(Vec3::new(0.3, 1.0, 1.0));
+            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.004))), MeshMaterial3d(light), lens, NotShadowCaster));
         });
 }
 
