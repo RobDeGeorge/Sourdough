@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "60",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "sprint-side",
+   "route": "tests/routes/uses/sprint-side.json"
+  },
+  {
+   "name": "sprint-behind",
+   "route": "tests/routes/uses/sprint-behind.json"
+  }
+ ],
+ "as": "routes"
+}
