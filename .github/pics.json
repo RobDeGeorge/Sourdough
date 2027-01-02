@@ -1,0 +1,377 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "beanie-bram-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beanie-june-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "june"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beanie-mara-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "flat_cap-bram-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "flat_cap-june-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "june"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "flat_cap-june-front",
+   "open": "near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "june"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "felt_hat-bram-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "straw_hat-june-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "june"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "straw_hat"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
