@@ -1,0 +1,393 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "waistcoat-heavy-man",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.7,
+     "muscle": 0.1,
+     "belly": 0.5,
+     "hips": -0.5,
+     "frame": 0.5,
+     "legs": 0.5,
+     "trim": 0.45,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-broad-man",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.3,
+     "muscle": 0.7,
+     "shoulders": 0.6,
+     "chest": 0.35,
+     "belly": -0.1,
+     "hips": 0.05,
+     "neck_thick": 0.7,
+     "frame": 1.0,
+     "waist": 0.3,
+     "legs": 0.5,
+     "trim": 0.6,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-average-man",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": -0.05,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.1,
+     "hips": -0.05,
+     "frame": 0.25,
+     "waist": 0.3,
+     "legs": 0.55,
+     "trim": 0.7,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-heavy-man-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.7,
+     "muscle": 0.1,
+     "belly": 0.5,
+     "hips": -0.5,
+     "frame": 0.5,
+     "legs": 0.5,
+     "trim": 0.45,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-heavy-man-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.7,
+     "muscle": 0.1,
+     "belly": 0.5,
+     "hips": -0.5,
+     "frame": 0.5,
+     "legs": 0.5,
+     "trim": 0.45,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-heavy-woman",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": 0.6,
+     "muscle": 0.1,
+     "belly": 0.4,
+     "hips": -0.5,
+     "frame": 0.5,
+     "legs": 0.5,
+     "trim": 0.7,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-broad-woman",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": 0.3,
+     "muscle": 0.7,
+     "shoulders": 0.6,
+     "chest": 0.35,
+     "belly": -0.1,
+     "hips": 0.05,
+     "neck_thick": 0.7,
+     "frame": 1.0,
+     "waist": 0.3,
+     "legs": 0.5,
+     "trim": 0.6,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-average-woman",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": -0.05,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.1,
+     "hips": -0.05,
+     "frame": 0.25,
+     "waist": 0.3,
+     "legs": 0.55,
+     "trim": 0.7,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-heavy-woman-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": 0.6,
+     "muscle": 0.1,
+     "belly": 0.4,
+     "hips": -0.5,
+     "frame": 0.5,
+     "legs": 0.5,
+     "trim": 0.7,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "waistcoat-heavy-woman-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": 0.6,
+     "muscle": 0.1,
+     "belly": 0.4,
+     "hips": -0.5,
+     "frame": 0.5,
+     "legs": 0.5,
+     "trim": 0.7,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}

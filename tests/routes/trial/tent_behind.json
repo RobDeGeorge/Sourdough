@@ -1,0 +1,107 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    125.3,
+    7.4,
+    219.7
+   ],
+   "to": [
+    125.3,
+    219.7
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "stands, and turns the eye past the opening",
+   "to": [
+    125.3,
+    219.7
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 1.0,
+     "look": [
+      246,
+      -9
+     ],
+     "shot": "tent-stands"
+    },
+    {
+     "seconds": 0.5,
+     "look": [
+      256,
+      -9
+     ],
+     "film": 15.0
+    },
+    {
+     "seconds": 0.5,
+     "look": [
+      246,
+      -9
+     ],
+     "film": 15.0
+    },
+    {
+     "seconds": 0.5,
+     "look": [
+      236,
+      -9
+     ],
+     "film": 15.0
+    },
+    {
+     "seconds": 0.5,
+     "look": [
+      246,
+      -9
+     ],
+     "film": 15.0
+    }
+   ]
+  },
+  {
+   "name": "walks past the opening",
+   "to": [
+    121.0,
+    217.5
+   ],
+   "expect": "reach",
+   "outside": [
+    -1.0,
+    0.0,
+    0.0,
+    0.066
+   ]
+  },
+  {
+   "name": "crouches before it",
+   "to": [
+    125.3,
+    219.7
+   ],
+   "expect": "reach",
+   "crouch": true,
+   "fly": [
+    {
+     "seconds": 0.8,
+     "look": [
+      246,
+      -9
+     ],
+     "shot": "tent-crouched"
+    }
+   ]
+  }
+ ]
+}
