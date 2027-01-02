@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "slips-down",
+   "route": "tests/routes/uses/slips-down.json"
+  },
+  {
+   "name": "slips-across",
+   "route": "tests/routes/uses/slips-across.json"
+  },
+  {
+   "name": "slips-up",
+   "route": "tests/routes/uses/slips-up.json"
+  }
+ ],
+ "as": "routes"
+}
