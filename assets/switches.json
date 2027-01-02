@@ -181,6 +181,7 @@
   "stream_birches": { "on": true, "reload": true, "what": "young birches leaning over the stream below the ford; only with stream_stones" },
   "stream_ferns": { "on": true, "reload": true, "what": "ferns on the banks of the stream; only with stream_stones" },
   "stream_stones": { "on": true, "reload": true, "what": "the wet stones round the pool and in the banks of the stream, and the stepping stones at the ford" },
+  "holster": { "on": true, "reload": true, "what": "the portal cannon hangs on the leg in a holster of leather, with a strap that is open while it is out" },
   "portals": { "on": true, "reload": true, "what": "two portals one sees through and walks through, for the portal gun" },
   "cinema": { "on": true, "reload": true, "what": "the door in the rock face on the south shore, and behind it a cinema with three screens and seats to sit on" },
   "well": { "on": true, "reload": true, "what": "the old well with the blue glowing water on the islet in the lagoon" },
