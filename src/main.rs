@@ -47,6 +47,14 @@ use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
 fn main() -> AppExit {
+    // Trial only: the machines that draw pictures ask for one; a blind walk has none to give.
+    if std::env::var("MINDTIDE_BLIND").is_ok() {
+        // Nothing else runs yet.
+        unsafe {
+            std::env::remove_var("MINDTIDE_OFFSCREEN");
+            std::env::remove_var("MINDTIDE_SHOTS");
+        }
+    }
     #[cfg(not(target_arch = "wasm32"))]
     again::if_there_is_no_card();
     // Films and photos look for a broken shader in the log by the words of our own check, so it stays in them (vendor/wesl/MINDTIDE.md).
