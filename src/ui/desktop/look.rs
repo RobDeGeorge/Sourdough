@@ -2,9 +2,11 @@
 //! the screen is painted over when another is chosen, so nothing has to be made anew for it.
 //! Switch `terminal_look`: windows with their title in the line, as on a terminal, instead of the old frames.
 
+use bevy::app::Propagate;
 use bevy::prelude::*;
+use bevy::reflect::GetPath;
 use bevy::text::{TextCursorStyle, FontCx, FontSize, FontSource, FontWeight, GenericFontFamily, LineHeight};
-use bevy::ui::{CalculatedClip, UiGlobalTransform, UiSystems};
+use bevy::ui::{CalculatedClip, ComputedUiRenderTargetInfo, UiGlobalTransform, UiSystems};
 use bevy::window::PrimaryWindow;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -275,6 +277,35 @@ const FRAME_TOP: f32 = 56.0;
 /// Between the windows in it.
 pub const BETWEEN: f32 = 14.0;
 
+/// On the root of a page that is laid out for `SHEET`: it is drawn as large as fits the window, and what belongs to playing keeps its size
+/// beside it (the owner's note 191). In the worn look only those that are `always` one.
+#[derive(Component, Clone, Copy)]
+pub struct Sheet {
+    pub always: bool,
+}
+
+/// So many times larger than it was laid out a sheet is drawn.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct SheetScale(pub f32);
+
+impl Default for SheetScale {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+/// The engine has one scale for everything, and hands it down from each root. Between the two a sheet gets its own, so its letters are drawn in
+/// the size they are seen in. The field has no other way in than by its name.
+pub fn size_sheets(theme: Res<Theme>, all: Res<UiScale>, own: Res<SheetScale>, mut roots: Query<(&Sheet, &mut Propagate<ComputedUiRenderTargetInfo>)>) {
+    for (sheet, mut handed) in &mut roots {
+        if (sheet.always || theme.terminal()) && all.0 > 0.0
+            && let Ok(scale) = handed.0.path_mut::<f32>("scale_factor")
+        {
+            *scale *= own.0 / all.0;
+        }
+    }
+}
+
 /// That frame itself: it is not seen, and whatever a page shows lies in it, side by side.
 #[derive(Component)]
 pub struct Frame;
@@ -501,7 +532,9 @@ pub fn laid_out(window: (u32, u32), dots: f32, panel: super::Panel) -> App {
         commands.insert_resource(Letters(files.map(|f| fonts.add(Font::from_bytes(f.to_vec())))));
         commands.spawn((Camera2d, bevy::ui::IsDefaultUiCamera));
     })
+    .init_resource::<SheetScale>()
     .add_systems(PreUpdate, super::grow)
+    .add_systems(PostUpdate, size_sheets.after(UiSystems::Prepare).before(UiSystems::Propagate))
     // Not by `NOW`, which all tests share.
     .add_systems(Last, |mut faces: Query<&mut TextFont, Added<TextFont>>| faces.iter_mut().for_each(|mut f| f.font = FontSource::List(vec![FontSource::family(SHIPPED), FontSource::Handle(Handle::default())])));
     app.finish();
