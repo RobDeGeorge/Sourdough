@@ -402,6 +402,8 @@ pub struct Lives {
     quiet: f32,
     /// He stands, and a take of it is played through: his feet may do in it what they like, ours stay.
     plays: bool,
+    /// For so long now.
+    settled: f32,
     /// Walls close ahead and behind, each a point on it and where it faces; whoever steps this body says so beforehand.
     pub walls: [Option<(Vec3, Vec3)>; 2],
     /// How far the hips keep back from them, for the knees' sake.
@@ -426,7 +428,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -853,7 +855,7 @@ impl Lives {
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| ground(at).1 == Vec3::ZERO) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
             // At ease nobody minds a foot that is a little out of place.
-            if wrong[leg] > 0.06 + 0.06 * self.eased + if self.stood > 1.3 { 0.06 } else { 0.0 } {
+            if wrong[leg] > 0.06 + 0.06 * self.eased + if self.settled > 1.3 { 0.12 } else { 0.0 } {
                 (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, 0.24, 0.0);
             }
         }
@@ -861,6 +863,15 @@ impl Lives {
         // Feet: where the take has them, and where it has them down they stay.
         let calm = self.calm();
         let (walls, plays) = (self.walls, self.plays);
+        self.settled = if plays { self.settled + dt } else { 0.0 };
+        // Where there is ground for somebody whose middle is out over the edge already: one stands there with the better half of a foot.
+        let slow = m.ground && m.vel.with_y(0.0).length() < 0.6;
+        let firm = if slow && ground(m.feet).1 == Vec3::ZERO {
+            let round = [0.12, 0.22, 0.32].into_iter().flat_map(|far| (0..8).map(move |k| facing(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::Z * far));
+            round.map(|by| m.feet + by).find(|p| ground(*p).1 != Vec3::ZERO).unwrap_or(m.feet)
+        } else {
+            m.feet
+        };
         let mut ankles = [Vec3::ZERO; 2];
         // At ease the feet are apart, the left one a little ahead, and the toes point out. Already so in the last steps of stopping, or
         // they would have to be set anew.
@@ -876,11 +887,10 @@ impl Lives {
             ball.y -= (ball.y - rest[toe].y).max(0.0) * 0.6 * low.clamp(0.0, 1.0);
             let there = self.at + turn * ball - Vec3::Y * lifts;
             // Who stands at an edge has both feet on it: the one that would be out over nothing comes in, no further than it must.
-            let slow = m.ground && m.vel.with_y(0.0).length() < 0.6;
             let came = foot.inwards;
             foot.inwards = Vec3::ZERO;
             if slow && ground(there).1 == Vec3::ZERO {
-                let home = (m.feet - there).with_y(0.0);
+                let home = (firm - there).with_y(0.0);
                 let (mut out, mut on) = (0.0, 1.0);
                 for _ in 0..5 {
                     let k = (out + on) * 0.5;
@@ -1443,6 +1453,7 @@ mod tests {
                 let (dt, stops) = (1.0 / 60.0, 1.2);
                 let mut last: Option<Pose> = None;
                 let (mut deep, mut most, mut still, mut within) = ((0.0f32, 0.0f32), 0.0f32, 0.0f32, 0);
+                let (mut was, mut steps) = (([true; 2], [0; 2]), Vec::<String>::new());
                 for i in 0..480 {
                     let t = i as f32 * dt;
                     // A body runs up against it and stands, from one picture to the next.
@@ -1458,6 +1469,14 @@ mod tests {
                         deep.0 = deep.0.max(over);
                         deep.1 = deep.1.max(0.05 - (b.at[leg[5]] - wall).dot(out));
                     }
+                    // Every step so long after the stop, and how far out of place the feet were: to see why, when it fails.
+                    let (held, off) = (lives.feet.map(|f| f.held.is_some()), lives.feet.map(|f| (f.off.0.with_y(0.0).length() * 1000.0) as i32));
+                    for l in 0..2 {
+                        if t > stops + 1.0 && was.0[l] && !held[l] {
+                            steps.push(format!("foot {l} at {t:.2}, off {:?} mm, in by {}, plays {} for {:.1}, row {}, leg {:.1}", was.1, (lives.feet[l].inwards.length() * 1000.0) as i32, lives.plays, lives.settled, lives.now as i32, lives.leg));
+                        }
+                    }
+                    was = (held, off);
                     if let Some(was) = &last {
                         let jump = (0..27).map(|i| (b.at[i] - was.at[i] - vel * dt).length()).fold(0.0, f32::max);
                         most = most.max(jump);
@@ -1470,7 +1489,7 @@ mod tests {
                 println!("WALL {aslant} from {from}, low {low}: knee {:.3} and toe {:.3} too near, jumps {most:.3}, at last {still:.4}", deep.0, deep.1);
                 // As it comes to a stop a knee may be in it for a picture or two, which nobody sees.
                 if within > 2 || deep.0 > 0.15 || deep.1 > 0.02 || most > 0.35 || still > if low { 0.02 } else { 0.012 } {
-                    wrong.push((aslant, from, low, deep, most, still));
+                    wrong.push((aslant, from, low, deep, most, still, steps));
                 }
             }
         }
