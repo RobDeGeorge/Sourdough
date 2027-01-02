@@ -741,6 +741,7 @@ fn what_one_wears_does_not_rattle_at_a_run() {
             let mut ends: [[Vec<Vec3>; 2]; 6] = Default::default();
             let mut deep = [[(0.0f32, 0usize); 2]; 6];
             let mut back = vec![];
+            let mut beside = f32::MAX;
             // And how deep in a slide after it.
             let mut slid = [[0.0f32; 2]; 6];
             for i in 0..(rate * 5.0) as usize {
@@ -758,6 +759,7 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                 let soft = calm.step(&raw, Follows::default(), dt);
                 let inside = |at: Vec3, round: f32| bulk.inside(&pose, at, round);
                 let near = Near { inside: &inside, shoulder: holds::SHOULDER };
+                let mut hang: [Vec<Vec3>; 6] = Default::default();
                 for (t, name) in THINGS.into_iter().enumerate() {
                     let it = holds::of(name).unwrap();
                     let old = it.way(&raw, fits[t])[0];
@@ -766,6 +768,9 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                     let by = [it.pushed(old, near), soft.turned(it) * calm.aside(name)];
                     for (k, (home, by)) in [old, new].into_iter().zip(by).enumerate() {
                         let balls: Vec<_> = it.balls(crate::world::swing::Pose { at: home.at + by, ..home }).collect();
+                        if k == 1 {
+                            hang[t] = balls.iter().map(|b| b.0).collect();
+                        }
                         // Always the same one: the first of those that are furthest out as it is made.
                         let plain: Vec<_> = it.balls(crate::world::swing::Pose { at: Vec3::ZERO, turn: Quat::IDENTITY }).map(|b| b.0).collect();
                         let centre = plain.iter().sum::<Vec3>() / plain.len() as f32;
@@ -781,6 +786,17 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                         }
                     }
                 }
+                // The pouch beside the gun, both as thick as they truly are: 5 cm round the one, 5.4 round the other's tube.
+                if !sliding {
+                    let (bag, top, low) = (hang[5][0], hang[4][0], *hang[4].last().unwrap());
+                    let on = top + (low - top) * ((bag - top).dot(low - top) / top.distance_squared(low)).clamp(0.0, 1.0);
+                    beside = beside.min(bag.distance(on) - 0.104);
+                }
+            }
+            if beside < 0.0 {
+                let row = format!("{} {rate}: the pouch is {:.0} mm in the gun", who.name, -beside * 1e3);
+                bad.push(row.clone());
+                said.push(row);
             }
             for (t, name) in THINGS.into_iter().enumerate() {
                 // How far it travels, and how hard it is jerked: nineteen of twenty pictures are below that.
