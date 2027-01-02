@@ -969,8 +969,8 @@ impl Lives {
             // And one that is just being set down takes the height of where it comes down.
             let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
-            // In a slide no foot follows every hump under it by itself: it takes them over a third of a second, as a whole with the body.
-            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 2.3 } else { 18.0 } * dt).exp());
+            // In a slide no foot follows every hump under it by itself: the body carries it along, and it only goes with what is so for longer than half a second.
+            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 1.1 } else { 18.0 } * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
             let down = m.ground && (row.down[leg] || plays) && foot.free == 0.0;
