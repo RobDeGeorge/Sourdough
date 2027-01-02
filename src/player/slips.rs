@@ -11,6 +11,8 @@ pub const SEEKS: f32 = 0.5;
 /// Then it gets faster by so much each second, up to this speed.
 const GAINS: f32 = 1.5;
 const FASTEST: f32 = 2.5;
+/// Where the rock is less steep again one comes to rest this quickly: uneven as it is, one would else stop dead and begin anew.
+const HOLDS: f32 = 8.0;
 /// Nobody slips off so near to where they have climbed up.
 const SPARED: f32 = 1.5;
 
@@ -66,17 +68,22 @@ impl Slips {
         }
         let limit = if self.now.is_some() { holds.min(from) } else { from };
         // At 90 never.
-        let lies = up.filter(|up| !wants && from < 89.9 && self.climbed.is_none() && steep(*up) > limit).and_then(|_| under());
-        let Some(up) = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0) else {
-            (self.now, self.still) = (None, 0.0);
+        if wants || up.is_none() || from > 89.9 || self.climbed.is_some() {
+            self.stop();
             return Vec3::ZERO;
+        }
+        let lies = up.filter(|up| steep(*up) > limit).and_then(|_| under());
+        let Some(up) = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0) else {
+            self.still = 0.0;
+            self.now = self.now.map(|n| Slipping { speed: n.speed - HOLDS * secs, since: n.since + secs, ..n }).filter(|n| n.speed > 0.0);
+            return self.now.map_or(Vec3::ZERO, |n| n.way.with_y(0.0) * n.speed);
         };
         self.still += secs;
         if self.still < WAITS {
             return Vec3::ZERO;
         }
         let since = self.now.map_or(0.0, |n| n.since + secs);
-        let speed = ((since - SEEKS).max(0.0) * GAINS).min(FASTEST);
+        let speed = (self.now.map_or(0.0, |n| n.speed) + if since > SEEKS { GAINS * secs } else { 0.0 }).min(FASTEST);
         let way = (Vec3::NEG_Y + up * up.y).normalize_or_zero();
         self.now = Some(Slipping { way, speed, since });
         way.with_y(0.0) * speed
@@ -160,7 +167,8 @@ mod tests {
         };
         assert!(!go(36.0, 36.0, ANGLES, 200), "not yet steep enough");
         assert!(go(39.0, 39.0, ANGLES, 60) && go(36.0, 36.0, ANGLES, 60), "on its way it goes on");
-        assert!(!go(33.0, 33.0, ANGLES, 1) && !go(36.0, 36.0, ANGLES, 200), "held, it stays");
+        assert!(go(33.0, 33.0, ANGLES, 1) && go(39.0, 39.0, ANGLES, 1), "over a small hump it goes on");
+        assert!(!go(33.0, 33.0, ANGLES, 20) && !go(36.0, 36.0, ANGLES, 200), "held, it stays");
         assert!(!go(45.0, 2.0, ANGLES, 200), "on the edge of a step the ground is level");
         assert!(!go(45.0, 45.0, (90.0, 34.0), 200), "90 is never");
     }
