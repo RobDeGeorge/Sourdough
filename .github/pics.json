@@ -1,0 +1,25 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "tent-dry",
+   "route": "tests/routes/trial/tent_behind.json",
+   "env": {
+    "MINDTIDE_HOUR": "13.3",
+    "MINDTIDE_EYE": "behind",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "tent-rain",
+   "route": "tests/routes/trial/tent_behind.json",
+   "env": {
+    "MINDTIDE_HOUR": "13.3",
+    "MINDTIDE_EYE": "behind",
+    "MINDTIDE_STEADY": "1",
+    "MINDTIDE_WEATHER": "rain"
+   }
+  }
+ ],
+ "as": "routes"
+}
