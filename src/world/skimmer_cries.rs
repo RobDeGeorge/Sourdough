@@ -36,7 +36,7 @@ struct Fan {
     /// How long she has been in the air, and how fast she came down.
     flew: f32,
     falls: f32,
-    /// Seconds since her last kick: where that gets less she has kicked anew.
+    /// Seconds since her last kick: where that gets less she has kicked anew, or been put back home.
     since: f32,
 }
 
@@ -53,7 +53,7 @@ impl Fan {
 
         let hops = (s.pressed < self.pressed && self.pressed > 0.15 && s.vel.y > 1.0 && s.aloft < 0.12).then_some(self.pressed);
         self.pressed = s.pressed;
-        let kicks = (s.since < self.since).then_some(1.0);
+        let kicks = (s.since < self.since && s.since < 0.5).then_some(1.0);
         self.since = s.since;
         let lands = (!flies && self.flew > FLEW && self.falls > SOFT).then(|| (self.falls / HARD).min(1.0));
         if flies {
