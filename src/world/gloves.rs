@@ -8,9 +8,10 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, free, pieces};
-use super::loose::{Grasp, Hands, Loose};
+use super::loose::{Grasp, Hands, Loose, on_the_hook};
 use super::painted::Painted;
 use crate::world::layers::Layer;
+use crate::player::moves::Moves;
 use crate::player::outside::Outside;
 use crate::player::{MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
@@ -75,14 +76,18 @@ struct Cuff {
 #[derive(Resource, Default)]
 pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2], pub Option<Transform>);
 
+/// So far the left arm and the right one go into their gloves: ending at the edge, the wrist was bare between the two. The right one lies
+/// at an angle to its glove, which came through the sleeve when it went in further.
+const COVERS: [f32; 2] = [0.035, 0.012];
+
 /// The end of a glove that its sleeve comes out of.
-fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
+fn cuff(glove: &Mesh, sleeve: &Mesh, right: bool) -> Option<Vec3> {
     let points = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3().map(|all| all.iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>());
     let (glove, sleeve) = (points(glove)?, points(sleeve)?);
     let mid = |all: &[Vec3]| all.iter().sum::<Vec3>() / all.len().max(1) as f32;
     let way = (mid(&sleeve) - mid(&glove)).normalize_or_zero();
     let most = glove.iter().map(|p| p.dot(way)).fold(f32::MIN, f32::max);
-    Some(mid(&glove.into_iter().filter(|p| p.dot(way) > most - 0.015).collect::<Vec<_>>()))
+    Some(mid(&glove.into_iter().filter(|p| p.dot(way) > most - 0.015).collect::<Vec<_>>()) - way * COVERS[right as usize])
 }
 
 /// Which way round the grip something lies, seen along it.
@@ -185,7 +190,7 @@ fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, 
             // First the glove, then its sleeve: `models/hands`.
             if let Some(glove) = before.filter(|b| b.0 == *name) {
                 part.insert(Sleeve);
-                if let Some(ends) = meshes.get(&glove.1).zip(meshes.get(shape)).and_then(|(g, s)| cuff(g, s)) {
+                if let Some(ends) = meshes.get(&glove.1).zip(meshes.get(shape)).and_then(|(g, s)| cuff(g, s, name.starts_with("Hand_R_"))) {
                     part.insert(Cuff { ends, right: name.starts_with("Hand_R_") });
                 }
             }
@@ -298,12 +303,16 @@ fn lifts(
     (outside, switches, hands): (Res<Outside>, Res<Switches>, Res<Hands>),
     intent: Res<PlayerIntent>,
     things: Query<(&Loose, Option<&Grasp>, &Transform)>,
+    moves: Option<Single<&Moves>>,
     mut wrists: ResMut<Wrists>,
 ) {
     if outside.off == 0.0 || !switches.on("arms_lift") || wrists.0 != [None; 2] {
         return;
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
+    if on_the_hook(moves.as_deref().copied(), grasp, &switches) {
+        return;
+    }
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
     *wrists = Wrists(to, to.map(|w| w.is_some()), None);
 }
