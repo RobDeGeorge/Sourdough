@@ -93,7 +93,8 @@ pub fn look(
 ) {
     let (one, me) = *me;
     let free = !hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, grasp)| thing.fills_both_arms(grasp.copied().unwrap_or_default()));
-    near.2 = hands.0.is_some();
+    // A lantern goes on the belt meanwhile (`on_the_hook` in loose.rs).
+    near.2 = hands.0.is_some_and(|h| !things.get(h).is_ok_and(|(_, grasp)| grasp.is_some_and(|g| g.hangs)));
     near.3 = switches.on("wall_climb")
         && me.ground.is_none()
         && Dir3::new(intent.walk_direction()).is_ok_and(|way| {
