@@ -65,6 +65,34 @@ pub fn lap(pieces: &[Piece], made: &Places) -> f32 {
     if (0.04..0.16).contains(&lap) { lap } else { 0.08 }
 }
 
+/// So far up the arm from the wrist a band sits: over the end of a sleeve, or on the bare arm.
+pub const BAND: f32 = 0.03;
+
+/// How the left arm turns what is worn on it: its x is towards the body, its z up the arm.
+pub fn worn_on(elbow: Vec3, wrist: Vec3, turn: Quat) -> Quat {
+    let up = (elbow - wrist).normalize_or(Vec3::Y);
+    let inward = (turn * Vec3::X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
+    Quat::from_mat3(&Mat3::from_cols(inward, up.cross(inward), up))
+}
+
+/// The points of a piece that hang on one of these bones more than on any other.
+fn goes_with(mesh: &Mesh, bones: &[u16]) -> Vec<Vec3> {
+    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3());
+    let (Some(points), Some(VertexAttributeValues::Uint16x4(on)), Some(VertexAttributeValues::Float32x4(much))) = (points, mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return vec![] };
+    let most = |much: &[f32; 4]| (0..4).max_by(|a, b| much[*a].total_cmp(&much[*b])).unwrap_or(0);
+    points.iter().zip(on).zip(much).filter(|((_, on), much)| bones.contains(&on[most(much)])).map(|((p, _), _)| Vec3::from(*p)).collect()
+}
+
+/// How thick the left arm is there with all that is worn, as it was made: the middle beside the bones, and half across, in `worn_on`.
+fn cuff(points: impl Iterator<Item = Vec3>, elbow: Vec3, wrist: Vec3) -> Option<(Vec2, Vec2)> {
+    let back = worn_on(elbow, wrist, Quat::IDENTITY).inverse();
+    let there = points.map(|p| back * (p - wrist)).filter(|p| (p.z - BAND).abs() < 0.012 && p.xy().length() < 0.07);
+    let (least, most, many) = there.fold((Vec2::MAX, Vec2::MIN, 0), |(least, most, n), p| (least.min(p.xy()), most.max(p.xy()), n + 1));
+    let half = (most - least) * 0.5;
+    // Nobody's arm is thinner or thicker than that: then it was not one.
+    (many > 7 && half.min_element() > 0.018 && half.max_element() < 0.065).then_some(((most + least) * 0.5, half))
+}
+
 /// The ground is looked for from this far above the soles to that far below.
 const OVER: f32 = 0.55;
 const UNDER: f32 = 0.75;
@@ -138,6 +166,8 @@ pub struct Shown {
     pub arms: bool,
     /// How thick the thigh is where a hand rests, trousers and all.
     pub lap: f32,
+    /// The left arm where a band sits: the middle beside the bones, and half across (`cuff`).
+    pub cuff: Option<(Vec2, Vec2)>,
 }
 
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
@@ -225,6 +255,15 @@ pub struct End {
     pub wrist: Option<(Vec3, Vec3, Quat)>,
 }
 
+impl End {
+    /// Of the body everybody has. Its bones were made hanging and unturned, feet flat on the ground.
+    fn of(pose: &Pose, rest: &Places, bare_hand: bool) -> Self {
+        let under = |bone: usize| pose.at[bone] - pose.turn[bone] * Vec3::Y * (rest[bone].y - 0.03);
+        let [.., fore, hand] = ARMS[0];
+        Self { soles: LEGS.map(|[.., foot, toe]| (under(foot) + under(toe)) * 0.5), wrist: bare_hand.then(|| (pose.at[fore], pose.at[hand], pose.turn[fore])) }
+    }
+}
+
 /// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Touch {
@@ -283,7 +322,7 @@ fn hang(
             commands.entity(e).insert(Old);
         }
     }
-    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap };
+    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap, cuff: shown.cuff };
     if !on {
         return;
     }
@@ -295,6 +334,12 @@ fn hang(
     let worn = bare.as_ref().map(|b| b.worn(&figure, 0));
     let made = bare.as_ref().map_or(&figure.joints, |b| &b.frame.places);
     shown.lap = lap(worn.as_ref().unwrap_or(&figure.pieces), made);
+    let all = worn.as_ref().unwrap_or(&figure.pieces).iter().filter(|p| !p.head && p.hand.is_none_or(|h| h.0 == 0 && h.1 & OPEN != 0));
+    // Only what goes with the arm: beside it hang the hem and the hip.
+    let arm = ARMS[0].map(|b| bare.as_ref().map_or(b, |bare| bare.frame.bone(b)) as u16);
+    let all = all.flat_map(|p| goes_with(&p.mesh, &arm));
+    shown.cuff = cuff(all, made[ARMS[0][3]], made[ARMS[0][4]]);
+    debug!("the left sleeve at its end: {:?}", shown.cuff);
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
@@ -653,12 +698,15 @@ fn stand(
             let turn = cabin.frame.rotation * Quat::from_rotation_y(cabin.turned.unwrap_or(0.0));
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
-                let free = eye + turn * Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                let before = Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                // Beside something with a bar, too far off to reach it, they hang: getting off they went on holding what was not there.
+                let off = if cabin.bar.is_some() { smoothly((cabin.head.x.abs() - 0.45) / 0.45) } else { 0.0 };
+                let free = eye + turn * before.lerp(Vec3::new(side(i) * 0.29, -0.79, -0.03), off);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if let Some(steer) = cabin.bar {
-                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes);
+                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes).astride(cabin.sits);
             }
             if cabin.sits < 1.0 {
                 if cabin.turned.is_some() {
@@ -755,7 +803,7 @@ fn stand(
                 (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
             }
         }
-        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, whole, eye, rest, eyes))),
+        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, (whole, own.hangs.is_some()), eye, rest, eyes))),
         _ if let (true, Some((edge, into)), Some((done, _))) = (vaults, own.vaults, moves.over()) => (17, eye, Some(postures::vaults(edge, into, done, own.vaults_left, eye, rest, eyes))),
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
@@ -764,7 +812,8 @@ fn stand(
         }
         _ => (0, eye, None),
     };
-    if !moves.hanging() {
+    // Pulling oneself up from there it still counts: the hands stay where they are (`gets_up`).
+    if !moves.hanging() && moves.over().is_none() {
         own.hangs = None;
     }
     let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
@@ -972,6 +1021,9 @@ fn stand(
         }
         return;
     }
+    if shown.whole {
+        ends.0 = Some(End::of(&pose, rest, wrists.0[0].is_none() || wrists.1[0]));
+    }
     for (bone, mut at, old) in &mut bones {
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
@@ -1042,5 +1094,50 @@ mod tests {
             commands.spawn(shot).observe(save_to_disk(format!("{dir}/film-{:03}.png", taken.0)));
             *taken = (taken.0 + 1, 0.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+
+    #[test]
+    fn a_band_is_as_wide_as_the_sleeve_it_sits_on() {
+        let (elbow, wrist) = (Vec3::new(-0.25, 1.1, 0.0), Vec3::new(-0.30, 0.85, -0.03));
+        let on = worn_on(elbow, wrist, Quat::IDENTITY);
+        assert!((on * Vec3::X).x > 0.9, "towards the body");
+        // A sleeve 9 by 7 centimetres, a little beside the bones, and a hand under it that does not count.
+        let ring = |up: f32, half: Vec2| (0..24).map(move |i| wrist + on * (Vec2::from_angle(i as f32 * std::f32::consts::TAU / 24.0) * half + Vec2::new(0.004, 0.0)).extend(up));
+        let (middle, half) = cuff(ring(0.025, Vec2::new(0.045, 0.035)).chain(ring(-0.05, Vec2::splat(0.05))), elbow, wrist).expect("a sleeve");
+        assert!(half.distance(Vec2::new(0.045, 0.035)) < 1e-3 && middle.distance(Vec2::new(0.004, 0.0)) < 1e-3, "{middle} {half}");
+        assert!(cuff(ring(0.025, Vec2::splat(0.005)), elbow, wrist).is_none());
+    }
+
+    #[test]
+    fn what_hangs_on_the_hip_is_no_sleeve() {
+        let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::PointList, default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[9, 0, 0, 0], [0, 9, 0, 0], [0, 10, 0, 0]]))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0], [0.7, 0.3, 0.0, 0.0], [0.4, 0.6, 0.0, 0.0]]);
+        assert_eq!(goes_with(&mesh, &[9, 10]).iter().map(|p| p.x).collect::<Vec<_>>(), [1.0, 3.0]);
+    }
+
+    /// The band on the wrist and the pane under the foot asked a body for this that only a trial switch gives: nobody ever saw the band.
+    #[test]
+    fn everybodys_body_tells_where_its_soles_and_left_wrist_are() {
+        let mut rest = [Vec3::ZERO; 27];
+        for ([.., foot, toe], x) in LEGS.into_iter().zip([-0.1, 0.1]) {
+            (rest[foot], rest[toe]) = (Vec3::new(x, 0.08, 0.0), Vec3::new(x, 0.03, -0.14));
+        }
+        (rest[ARMS[0][3]], rest[ARMS[0][4]]) = (Vec3::new(-0.3, 1.1, 0.0), Vec3::new(-0.3, 0.85, 0.0));
+        let mut pose = Pose { at: rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        let stands = End::of(&pose, &rest, true);
+        assert!(stands.soles.iter().all(|s| (s.y - 0.03).abs() < 1e-4) && stands.soles[0].x < 0.0);
+        assert!(stands.wrist.is_some_and(|(elbow, wrist, _)| elbow.y > wrist.y));
+        // On tiptoe before oneself the sole is behind the ankle, not under it.
+        let foot = LEGS[1][4];
+        pose.turn[foot] = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        assert!(End::of(&pose, &rest, true).soles[1].z > stands.soles[1].z);
+        assert!(End::of(&pose, &rest, false).wrist.is_none(), "a glove stands for the hand");
     }
 }
