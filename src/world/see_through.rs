@@ -17,13 +17,13 @@ use bevy::render::view::NoIndirectDrawing;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::shape::ViewFrustum;
-use bevy::transform::TransformSystems;
 
 use super::portal::{HALF, Portal, Way};
 use super::water::{Sea, so_deep};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
-use crate::player::{CameraSystems, PlayerCamera};
+use crate::player::outside::EyeStands;
+use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -85,7 +85,7 @@ impl Plugin for SeeThroughPlugin {
             .add_systems(PreUpdate, move_along)
             .add_systems(Update, set_up.run_if(resource_exists::<CurrentArea>))
             .add_systems(PostUpdate, (
-                look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
+                look.in_set(EyeStands).before(CameraUpdateSystems),
                 wet_eyes.run_if(resource_exists::<CurrentArea>),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
                 only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
