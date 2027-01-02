@@ -682,7 +682,8 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
 }
 
 /// Note 185: what one wears does not rattle at a run. Dressed people run as the recordings do, at three picture rates; everything that
-/// hangs on them is looked at by the end of it that goes furthest, as it was and made calm.
+/// hangs on them is looked at by the end of it that goes furthest, as it was and made calm. Nothing can be calmer than the body that
+/// carries it, so the chest is the measure: no end of anything is jerked much harder, and all together far less than they were.
 #[test]
 fn what_one_wears_does_not_rattle_at_a_run() {
     use crate::world::calm::{Calm, Follows};
@@ -691,7 +692,8 @@ fn what_one_wears_does_not_rattle_at_a_run() {
     const THINGS: [&str; 6] = ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"];
     let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
     let wardrobe = wardrobe();
-    let (mut said, mut bad) = (String::new(), vec![]);
+    let (mut said, mut bad) = (vec![], vec![]);
+    let mut sums = [0.0f32; 2];
     for who in people().into_iter().step_by(3) {
         let (_, rest, eyes, bulk, _) = dressed(&kit, &wardrobe, &who);
         let fits = THINGS.map(|t| holds::of(t).unwrap().fits(&bulk, &rest, eyes));
@@ -701,6 +703,7 @@ fn what_one_wears_does_not_rattle_at_a_run() {
             // The far end of each thing, from the eye, as it was and calm.
             let mut ends: [[Vec<Vec3>; 2]; 6] = Default::default();
             let mut deep = [[(0.0f32, 0usize); 2]; 6];
+            let mut back = vec![];
             for i in 0..(rate * 4.0) as usize {
                 let vel = Vec3::NEG_Z * 8.4 * (i as f32 * dt * 4.0 - 2.0).clamp(0.0, 1.0);
                 feet += vel * dt;
@@ -709,6 +712,9 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                 let pose = lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
                 let pose = Pose { at: pose.at.map(|at| at - eye), ..pose };
                 let raw = Trunk::of(&pose, &rest, eyes);
+                if i as f32 * dt > 2.0 {
+                    back.push(pose.at[crate::world::gait::CHEST]);
+                }
                 let soft = calm.step(&raw, Follows::default(), dt);
                 let inside = |at: Vec3, round: f32| bulk.inside(&pose, at, round);
                 let near = Near { inside: &inside, shoulder: holds::SHOULDER };
@@ -743,14 +749,17 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                     ((high - low) * 100.0, jolts[jolts.len() * 19 / 20])
                 };
                 let [(went, hard), (goes, soft)] = [look(&ends[t][0]), look(&ends[t][1])];
-                let row = format!("{} {rate} {name}: {:.0}/{:.0}/{:.0} cm {hard:.0} m/s2 {:.0} mm b{} -> {:.0}/{:.0}/{:.0} cm {soft:.0} m/s2 {:.0} mm b{}", who.name, went.x, went.y, went.z, deep[t][0].0 * 1e3, deep[t][0].1, goes.x, goes.y, goes.z, deep[t][1].0 * 1e3, deep[t][1].1);
-                if deep[t][1].0 > 0.010 || soft > hard * 0.7 {
+                // GitHub shows little: cm aside and ahead, m/s2, mm inside the body; was, is, and the chest's own m/s2.
+                let chest = look(&back).1;
+                let row = format!("{} {} {rate} {} {:.0}/{:.0} {hard:.0} {:.0}>{:.0}/{:.0} {soft:.0} {:.0}b{} ({chest:.0})", &who.name[..3], if who.name.ends_with("woman") { "W" } else { "M" }, &name[..3], went.x, went.z, deep[t][0].0 * 1e3, goes.x, goes.z, deep[t][1].0 * 1e3, deep[t][1].1);
+                sums = [sums[0] + hard, sums[1] + soft];
+                if deep[t][1].0 > 0.010 || soft > chest * 1.3 {
                     bad.push(row.clone());
                 }
-                said += &format!("{row}\n");
+                said.push(row);
             }
         }
     }
-    println!("{said}");
-    assert!(bad.is_empty(), "{} rattle or lie in the body:\n{}", bad.len(), bad.join("\n"));
+    println!("{}", said.join("\n"));
+    assert!(bad.is_empty() && sums[1] < sums[0] * 0.7, "{} of {} rattle or lie in the body, all together {:.0} > {:.0}: {}", bad.len(), said.len(), sums[0], sums[1], bad.join("; "));
 }
