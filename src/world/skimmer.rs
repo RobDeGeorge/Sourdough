@@ -81,7 +81,12 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     // Over the middle of her before the far foot comes down: with the hips still aside, a short leg is stretched right through her side.
     let down = between_times(0.66, 0.88, k);
     let eye = (feet + Vec3::Y * EYE_HEIGHT).lerp(over_float, between_times(0.01, 0.57, k)).lerp(on_board, between_times(0.41, 0.80, k)).lerp(EYE, down);
-    let step = |from: Vec3, to: Vec3, t: f32, high: f32| from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t));
+    // No foot goes up before the body has: out of deep water, or into it, a boot would stand beside one's face.
+    let hips = eye.y - 0.735;
+    let step = |from: Vec3, to: Vec3, t: f32, high: f32| {
+        let t = t.min(((hips - 0.20 - from.y) / (to.y - from.y)).max(0.0));
+        from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t))
+    };
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
     let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
     // It stands on its board a good while before the other leaves the float: never are both in the air.
@@ -784,6 +789,19 @@ mod tests {
             }
             assert!(last.0.distance(EYE) < 1e-4 && last.2 == 1.0);
             assert!(last.1[0].distance(BOARDS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last.1[1].distance(BOARDS) < 1e-4, "{:?}", last.1);
+        }
+    }
+
+    /// Out of water so deep that one swims, and back into it.
+    #[test]
+    fn no_boot_goes_up_to_the_face() {
+        for deep in [0.0, -0.5, -1.0, -1.6] {
+            for i in 0..=120 {
+                let (eye, feet, _) = gets_on(Vec3::new(-1.9, deep, 0.2), i as f32 / 120.0);
+                let over = feet.map(|f| f.y - (eye.y - 0.735));
+                // Later one leg swings over the seat.
+                assert!(i > 68 || over.iter().all(|o| *o < 0.0), "{deep} m at {i}: {over:?}");
+            }
         }
     }
 
