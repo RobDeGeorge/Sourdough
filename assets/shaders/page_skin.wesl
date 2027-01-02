@@ -99,6 +99,11 @@ fn lit(in: VertexOutput, is_front: bool) -> FragmentOutput {
     var bare = 1.0;
     if !hair && says.y < 0.5 {
         bare = clamp(it.material.base_color.a, 0.0, 1.0);
+        // The inside of a head, as in painted.wesl: through a nostril one sees as far as the back of it, and there is no light in there.
+        if !is_front {
+            bare = 0.0;
+            it.material.base_color = vec4<f32>(it.material.base_color.rgb * vec3<f32>(0.07, 0.04, 0.04), 1.0);
+        }
         it.material.base_color = vec4<f32>(it.material.base_color.rgb * mix(0.55, 1.0, bare), 1.0);
     }
     var out: FragmentOutput;
