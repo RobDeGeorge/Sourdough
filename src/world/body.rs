@@ -645,7 +645,7 @@ fn stand(
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if let Some(steer) = cabin.bar {
-                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes);
+                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes).astride(cabin.sits);
             }
             if cabin.sits < 1.0 {
                 if cabin.turned.is_some() {
