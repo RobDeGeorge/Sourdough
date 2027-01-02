@@ -243,7 +243,7 @@ impl Plugin for BodyPlugin {
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
             PostUpdate,
-            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+            tests::from_outside.after(crate::player::outside::StepsOut).before(crate::player::outside::EyeStands).in_set(crate::state::Playing),
         );
     }
 }
@@ -495,7 +495,7 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>),
+    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel, area): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>, Option<Res<CurrentArea>>),
     (sitting, aboard, grips, cabin, ladder, boats, stoop, mut on): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>, ResMut<super::holster::OnBody>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
@@ -727,6 +727,9 @@ fn stand(
             let [a, b] = on.0;
             (15, eye, Some(postures::glides(postures::bar(a, b, fast, eye), fast, on.along().dot(eye - a), eye)))
         }
+        _ if let Some((at, into)) = moves.scaling().filter(|_| body_moves) => {
+            (18, eye, Some(postures::scales(at, into, eye, high)))
+        }
         _ if let Some((on, out)) = moves.climbing().filter(|_| body_moves) => {
             let frame = Transform::from_translation(on.foot).with_rotation(Quat::from_rotation_y(out.z.atan2(-out.x)));
             let top = frame.rotation.inverse() * (on.top - on.foot);
@@ -757,7 +760,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14 | 17) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ball: is(side == 1 && ball.is_some()), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 14 | 17 | 18) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)).max(0.85 * is(manner == 11)), wrap: 0.45 * is(manner == 11), ball: is(side == 1 && ball.is_some()), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
@@ -867,6 +870,7 @@ fn stand(
             && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
         {
             manner = LIVES;
+            lives.lively = area.as_ref().map_or(1.0, |area| area.recipes.moves.slide_lively);
             lives.ease = if switches.on("lives_at_ease") { 1.0 } else { 0.0 };
             lives.walls = if moment.sliding { [None; 2] } else { [1.0, -1.0].map(|way| wall(&space, &not, feet, Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z * way)) };
             Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
