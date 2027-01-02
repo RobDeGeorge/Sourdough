@@ -914,7 +914,7 @@ impl Lives {
         // Only then: on a narrow step the feet stand close together for good, and there he would tread.
         let beside = [0, 1].map(|l| self.feet[l].held.map_or(0.0, |at| (turn.inverse() * (at - self.at)).x));
         let crossed = self.ease > 0.0 && stands && self.settled < 1.3 && beside[1] - beside[0] < 0.10;
-        if self.quiet > if crossed { 0.03 } else if far { 0.16 } else { 0.30 } {
+        if self.quiet > if crossed { 0.03 } else if far || footing && self.lingers < 1.5 { 0.14 } else { 0.30 } {
             // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| !bears(at)) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
@@ -1697,7 +1697,8 @@ mod tests {
             let wide = |b: usize| (span[b].1 - span[b].0) * 100.0;
             println!("STANDS {ease} {what} {fast}: hips {:.1} cm, chest {:.1}, head {:.1}, hands {:.1} {:.1}; feet still after {settles:.2} s, slid {slid:.3} {}; takes {rows:?}", wide(HIPS), wide(CHEST), wide(HEAD), wide(ARMS[0][4]), wide(ARMS[1][4]), slides.join(" "));
             if ease > 0.0 {
-                let (sways, settled) = (span[HIPS].1 - span[HIPS].0, if what == "stops" { 2.0 } else { 99.0 });
+                // He himself has both feet down for good 1.1 to 1.4 s after he begins to slow down (B2 and C02, ACCAD Male1): that is where this is to get.
+                let (sways, settled) = (span[HIPS].1 - span[HIPS].0, if what == "stops" { 1.8 } else { 99.0 });
                 if drags > 0.05 || settles > settled || crossed > 0.45 || what == "stands" && sways.x < 0.03 {
                     wrong.push(format!("{what} {fast}: feet dragged {drags:.3} ({}), still after {settles:.2}, hips sway {:.3}, legs crossed for {crossed:.2}, takes {rows:?}", slides.join(" "), sways.x));
                 }
