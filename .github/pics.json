@@ -1,0 +1,40 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "slips3-c-down",
+   "route": "tests/routes/uses/slips-c-down.json"
+  },
+  {
+   "name": "slips3-c-across",
+   "route": "tests/routes/uses/slips-c-across.json"
+  },
+  {
+   "name": "slips3-c-up",
+   "route": "tests/routes/uses/slips-c-up.json"
+  },
+  {
+   "name": "slips3-d-down",
+   "route": "tests/routes/uses/slips-d-down.json"
+  },
+  {
+   "name": "slips3-d-across",
+   "route": "tests/routes/uses/slips-d-across.json"
+  },
+  {
+   "name": "slips3-rock-down",
+   "route": "tests/routes/uses/slips-rock-down.json"
+  },
+  {
+   "name": "slips3-rock-across",
+   "route": "tests/routes/uses/slips-rock-across.json"
+  }
+ ],
+ "as": "routes"
+}
