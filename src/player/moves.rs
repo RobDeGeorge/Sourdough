@@ -384,6 +384,8 @@ pub struct Flow {
     pub turns: bool,
     /// Space counts for whoever slid off an edge.
     pub leaps: bool,
+    /// Where one can go through beneath an edge, as at a door, one jump does not take hold of it; the second jump of a leap says that one wants up.
+    pub unders: bool,
     /// At a run the hands are quick: up on a thing in no time, over a high edge without hanging there, and Space meanwhile is kept.
     pub hands: bool,
     /// Downhill a slide hardly rubs.
@@ -419,9 +421,30 @@ impl Moves {
         }
     }
 
+    /// Whether what one does takes both hands: hanging from an edge, and getting up on one that is higher than the chest.
+    pub fn both_hands(&self) -> bool {
+        match self.doing {
+            Doing::Hangs { .. } => true,
+            Doing::Over { from, edge, past: false, .. } => edge.y - from.y > 1.3,
+            _ => false,
+        }
+    }
+
     /// Whether one hangs by the hands.
     pub fn hanging(&self) -> bool {
         matches!(self.doing, Doing::Hangs { .. })
+    }
+
+    /// In the middle of getting up over an edge so high.
+    #[cfg(test)]
+    pub fn getting_up(high: f32) -> Self {
+        let to = Vec3::new(0.0, high, -0.5);
+        Self { doing: Doing::Over { from: Vec3::ZERO, by: Vec3::Y * high, to, done: 0.0, takes: 0.45, then: Vec3::ZERO, edge: Vec3::Y * high, past: false, quick: true }, ..default() }
+    }
+
+    #[cfg(test)]
+    pub fn at_an_edge() -> Self {
+        Self { doing: Doing::Hangs { edge: Vec3::Y * 2.0, into: Vec3::NEG_Z, long: 0.0 }, ..default() }
     }
 
     #[cfg(test)]
@@ -691,6 +714,14 @@ impl Moves {
         let feet = hung(edge, into, r);
         if !fits(&solids.tall, feet, HALF_HEIGHT) || solids.tall.clearance(feet + Vec3::Y * HALF_HEIGHT, Vec3::NEG_Y, 0.2) < 0.1 {
             return false;
+        }
+        // Through a door one wants in, and not up on the roof over it (note 176).
+        if ask.flow.unders && !self.leapt {
+            let middle = feet + Vec3::Y * HALF_HEIGHT;
+            let drop = solids.tall.clearance(middle, Vec3::NEG_Y, 1.3);
+            if drop < 1.3 && solids.tall.clearance(middle - Vec3::Y * (drop - 0.2), into, 1.0) > 0.95 {
+                return false;
+            }
         }
         // Nor does anybody hold on where there is no way up: they would only hang there (note 173).
         if pulls_up(feet, edge, into, &solids.low).is_none() {
@@ -1093,10 +1124,13 @@ fn ledge(feet: Vec3, tall: &Solids, way: Vec3, r: &MovesRecipe) -> Option<(Vec3,
         return None;
     }
     let from = feet + Vec3::Y * (top - 0.10);
-    let face = ray(from, Dir3::new(way).ok()?, out + 0.1)?;
+    let ahead = Dir3::new(way).ok()?;
+    let face = ray(from, ahead, out + 0.1)?;
+    // Thin boards may stand out over the beam that holds them: then the hands hold their edge, and are not in the wood.
+    let lip = ray(from + Vec3::Y * 0.07, ahead, out + 0.1).map_or(face.distance.f32(), |h| h.distance.f32().min(face.distance.f32()));
     let normal = face.normal.f32();
     let into = -normal.with_y(0.0).normalize_or_zero();
-    (normal.y.abs() < 0.35 && into.dot(way) > 0.6).then(|| ((from + way * face.distance.f32()).with_y(feet.y + top), into))
+    (normal.y.abs() < 0.35 && into.dot(way) > 0.6).then(|| ((from + way * lip).with_y(feet.y + top), into))
 }
 
 /// A sprinter keeps what a slide, a wall or a slope has given: in the air all of it, on the ground for a while. Gives the velocity to
@@ -1235,7 +1269,7 @@ mod tests {
         flows(app, feet, seconds, how, FLOWS, keys)
     }
 
-    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, hands: true, slopes: true, walls: true, rims: true };
+    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, unders: false, hands: true, slopes: true, walls: true, rims: true };
 
     /// The same, with these switches.
     fn flows(app: &mut App, feet: Vec3, seconds: f32, how: (bool, bool, bool), flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
@@ -1516,6 +1550,24 @@ mod tests {
         for sprint in [false, true] {
             let path = steered(&mut world([wall(2.6, 6.0), over.clone()]), Vec3::X * -1.6, 4.0, sprint, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
             assert!(path.iter().all(|(_, s)| !s.hanging()), "sprint {sprint}");
+        }
+    }
+
+    /// Note 176: with one jump through a door nobody holds on to the little roof over it; with the second jump one does, and gets up on it.
+    /// Where there is a wall beneath, one jump is enough as ever.
+    #[test]
+    fn through_a_door_one_goes_in_and_not_up() {
+        for (open, twice, up) in [(true, false, false), (true, true, true), (false, false, true)] {
+            let roof = block(Vec3::new(1.2, 0.15, 3.0), Vec3::new(0.6, 2.60, 0.0));
+            let solids = if open { vec![roof] } else { vec![roof, block(Vec3::new(1.2, 2.5, 3.0), Vec3::new(0.6, 1.25, 0.0))] };
+            let flow = Flow { unders: true, ..FLOWS };
+            let path = flows(&mut world(solids), Vec3::X * -0.9, 4.0, (false, true, true), flow, move |m, s, i| {
+                let go = i > 40 && (m.feet().y > 0.6 || s.busy()) && m.pos.x < 0.5;
+                let again = twice && m.ground.is_none() && m.vel.y < 1.0 && m.feet().y > 0.6 && s.second().is_none();
+                (if go { Vec3::X } else { Vec3::ZERO }, i == 41 || i > 41 && again, false)
+            });
+            assert_eq!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > 2.6), up, "open {open}, twice {twice}: {:?}", path.last());
+            assert!(up || path.iter().all(|(_, s)| !s.hanging()), "open {open}, twice {twice}: holds on");
         }
     }
 
