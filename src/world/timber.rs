@@ -179,6 +179,12 @@ fn crown(faces: &[[Vec3; 3]], balls: &[Vec4]) -> Vec<[Vec3; 3]> {
     faces.iter().filter(|f| f.iter().all(|p| p.y >= super::collision::TRUNK_TOP) && holds(f)).copied().collect()
 }
 
+/// The same shape with its size in it, for a place that has none. All of it is copied.
+pub(super) fn sized(mut shape: Collider, large: Vec3) -> Collider {
+    shape.set_scale(large, 10);
+    Collider::from(shape.shape_scaled().clone())
+}
+
 fn shell(faces: &[[Vec3; 3]]) -> Option<Collider> {
     let corners = (0..faces.len() as u32).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect();
     (!faces.is_empty()).then(|| Collider::trimesh(faces.iter().flatten().copied().collect(), corners))
@@ -385,6 +391,8 @@ mod tests {
         let meets = |x: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(x, 8.0, 0.01), Vec3::NEG_Y, 8.0, true).map(|(far, _)| 8.0 - far);
         assert!((1..=9).map(|i| meets(i as f32 * 0.25 + 0.1)).all(|up| up.is_some_and(|up| (up - 4.06).abs() < 0.03)), "the thick one");
         assert!((2..=9).all(|i| meets(i as f32 * -0.25 - 0.1).is_none()), "the thin one");
+        let twice = sized(shape.clone(), Vec3::splat(2.0));
+        assert!(twice.scale() == Vec3::ONE && twice.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(2.2, 16.0, 0.02), Vec3::NEG_Y, 16.0, true).is_some_and(|(far, _)| (far - 7.88).abs() < 0.06), "and twice as large");
         let across = |y: f32| shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(0.01, y, 3.0), Vec3::NEG_Z, 6.0, true).is_some();
         assert!(across(3.2) && across(5.6) && !across(1.0), "the trunk, where no other shape is");
     }
