@@ -400,8 +400,9 @@ fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spel
 /// The ring over the book, `spell_wheel.rs`: it hangs on the book, wherever that is held, and stands as the eye looks.
 #[allow(clippy::type_complexity)]
 fn lay_ring(
-    wheel: Res<Wheel>,
+    (wheel, apart): (Res<Wheel>, Res<super::apart::Apart>),
     (feel, switches): (Res<Feel>, Res<Switches>),
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Ring>, Without<Seal>, Without<Mote>)>,
     books: Query<&Transform, (With<Book>, Without<Ring>, Without<Seal>, Without<Mote>)>,
     mut rings: Query<(&mut Transform, &mut Visibility), With<Ring>>,
     mut lives: Query<&mut Visibility, (With<Lives>, Without<Ring>)>,
@@ -423,7 +424,11 @@ fn lay_ring(
     }
     *at = Transform { translation: book.translation, rotation: book.rotation * turn_of().inverse(), scale: Vec3::ONE };
     let page = Transform::from_rotation(turn_of()) * on_page();
-    spell_wheel::lay(&wheel, pages(&switches), (page, PALM - HELD, -HELD, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
+    // Before a wall book and hand come back to the body: the palm and the eye are elsewhere from the book then. Else as they are held, for
+    // the ring is not to swing with every sway of the book.
+    let from_it = |p: Vec3| at.rotation.inverse() * (camera.transform_point(p) - at.translation);
+    let (palm, eye) = ((PALM - HELD).lerp(from_it(PALM + apart.palm()), apart.near()), (-HELD).lerp(from_it(Vec3::ZERO), apart.near()));
+    spell_wheel::lay(&wheel, pages(&switches), (page, palm, eye, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
 }
 
 /// No ring any more, at once: the signs are on their pages, and the hand turns the view again.
@@ -471,7 +476,7 @@ fn way(from: Vec3, to: Vec3, speed: f32, falls: f32) -> Vec3 {
 fn wield(
     mut commands: Commands,
     (time, kit, feel, switches): (Res<Time>, Res<shots::Kit>, Res<Feel>, Res<Switches>),
-    (mut intent, mut wheel): (ResMut<PlayerIntent>, ResMut<Wheel>),
+    (mut intent, mut wheel, apart): (ResMut<PlayerIntent>, ResMut<Wheel>, Res<super::apart::Apart>),
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
@@ -522,7 +527,8 @@ fn wield(
         casting.0 = Transform::from_translation(aside).with_rotation(Quat::from_scaled_axis(turned));
         // Ice hangs down from this point as far as the palm: while it is small the point is lower, so that its foot stays in the hand.
         let sinks = if spell.what() == Some(What::IceSpike) { ICE_FOOT * (1.0 - book.full().max(0.15)) } else { 0.0 };
-        let from = camera.transform_point(PALM + aside - Vec3::Y * sinks);
+        // Before a wall it comes back with the hand it lies in.
+        let from = camera.transform_point(PALM + apart.palm() + aside - Vec3::Y * sinks);
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
