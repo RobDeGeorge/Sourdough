@@ -43,7 +43,7 @@ pub static LINES: [Line; 51] = [
     line(3, "slide_most", "Fastest Slide Downhill", "m/s", 0.5, "How fast a slope can make you."),
     line(3, "slide_eases", "How Much Slopes Help", "", 0.1, "How much less a slide loses downhill. 0 is the same as on the level."),
     line(3, "slide_steer", "Steering a Slide", "rad/s", 0.1, "How far you can turn a slide in one second."),
-    line(3, "slide_lively", "How Lively a Slide Looks", "", 0.05, "How much your body sways, shakes and balances with the free arm. You see it from behind, and it makes you no faster or slower."),
+    line(3, "slide_lively", "How Lively a Slide Looks", "", 0.05, "How much your body sways and balances with the free arm. You see it from behind, and it makes you no faster or slower."),
     line(4, "wall_from", "A Wall Run Starts From", "m/s", 0.1, "How fast you must be to run along a wall."),
     line(4, "wall_speed", "Speed Along a Wall", "m/s", 0.1, "You are brought up to this. Whoever is faster stays faster."),
     line(4, "wall_time", "How Long a Wall Run Lasts", "s", 0.1, "After that you slip off."),

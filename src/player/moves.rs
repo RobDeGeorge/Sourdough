@@ -34,7 +34,7 @@ pub struct MovesRecipe {
     pub slide_eases: f32,
     /// How far it can be steered in a second, in radians.
     pub slide_steer: f32,
-    /// How much the body does on the way, seen from outside: 0 only leans into a curve, 1 sways, shakes and balances as well.
+    /// How much the body does on the way, seen from outside: 0 only leans into a curve, 1 sways and balances as well.
     pub slide_lively: f32,
     /// The lowest thing worth climbing, above the soles, and the highest edge the hands reach.
     pub low: f32,

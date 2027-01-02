@@ -405,7 +405,6 @@ pub struct Lives {
     over: Vec3,
     /// How far down one is, 0 to 1, and how fast that changes: there without going past it.
     low: (f32, f32),
-    shakes: f32,
     holds: [f32; 2],
     fresh: bool,
     quiet: f32,
@@ -441,7 +440,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -784,15 +783,15 @@ impl Lives {
         for b in 5..11 {
             own[b] = Quat::from_rotation_x(0.30 * low) * own[b];
         }
-        // A slide shakes, the more the faster it goes, and as it gives out he sits up.
+        // As a slide gives out he sits up. Nothing shakes in it (note 184): how rough it is the ground itself says, under the hips.
         let pace = m.vel.with_y(0.0).length();
         let slides = self.takes.slides.iter().any(|s| (*s..s + 3).contains(&here));
-        self.shakes += dt * (8.0 + 2.2 * pace);
-        let shakes = if slides { (self.shakes.sin() + (self.shakes * 1.73).sin()) * 0.5 * smooth(1.0, 9.0, pace) * self.lively } else { 0.0 };
         let sits_up = if slides { 1.0 - smooth(3.0, 9.5, pace) } else { 0.0 };
         // And he rides it: into a turn he leans, his weight goes to and fro, and the arm that is not on the ground keeps the balance.
-        let turns = if slides && dt > 0.0 { (((m.vel - self.went) / dt).dot(turn * Vec3::NEG_X) / 12.0).clamp(-1.0, 1.0) } else { 0.0 };
-        self.went = m.vel;
+        // How fast one goes changes with the clock of the game, 64 times a second, and not with every picture: so it is asked over a while.
+        const WHILE: f32 = 0.05;
+        let turns = if slides { ((m.vel - self.went) / WHILE).dot(turn * Vec3::NEG_X) / 12.0 } else { 0.0 }.clamp(-1.0, 1.0);
+        self.went += (m.vel - self.went) * (1.0 - (-dt / WHILE).exp());
         self.banks += (turns - self.banks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.09).exp());
         self.sways += dt * (2.6 + 0.35 * pace);
         let rides = if slides { smooth(1.0, 6.0, pace) * self.lively } else { 0.0 };
@@ -807,14 +806,11 @@ impl Lives {
         for arm in 0..2 {
             let free = smooth(0.08, 0.25, reaches[arm] - reaches[1 - arm]);
             for (b, by) in [(0, 0.8), (1, 1.0), (2, 1.1)] {
-                own[5 + 3 * arm + b] = Quat::from_rotation_z(-free * by * (0.35 * self.banks + 0.32 * to)) * Quat::from_rotation_x(free * by * (0.34 * fro + 0.06 * shakes)) * own[5 + 3 * arm + b];
+                own[5 + 3 * arm + b] = Quat::from_rotation_z(-free * by * (0.35 * self.banks + 0.32 * to)) * Quat::from_rotation_x(free * by * (0.34 * fro)) * own[5 + 3 * arm + b];
             }
         }
         for (b, by) in [(0, 0.16), (1, 0.28), (2, 0.34)] {
-            own[b] = Quat::from_rotation_x(-by * sits_up + 0.032 * shakes) * own[b];
-        }
-        for (b, by) in [(5, 0.05), (6, 0.08), (8, 0.06), (9, 0.11)] {
-            own[b] = Quat::from_rotation_x(by * shakes) * own[b];
+            own[b] = Quat::from_rotation_x(-by * sits_up) * own[b];
         }
         // At ease: the back a little round, one hip higher and that shoulder lower, the elbows bent, the right one more. All takes are
         // told from how he stands, so none of this is in them: measured in A1, A2 and A4 (ACCAD Male1), the legs' change exaggerated.
@@ -859,7 +855,7 @@ impl Lives {
         let stands = m.ground && m.vel.with_y(0.0).length() < 0.6 && self.feet.iter().all(|f| f.held.is_some());
         let over = if stands { ((self.feet[0].off.0 + self.feet[1].off.0) * 0.5).with_y(0.0).clamp_length_max(0.28) } else { Vec3::ZERO };
         self.over += (over - self.over) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.07).exp());
-        let down = (row.hips + self.hips_off.0) * Vec3::new(1.0, 1.0 - 0.40 * low, 1.0) + Vec3::Z * 0.10 * low + Vec3::Y * (0.010 * shakes);
+        let down = (row.hips + self.hips_off.0) * Vec3::new(1.0, 1.0 - 0.40 * low, 1.0) + Vec3::Z * 0.10 * low;
         let mut hips = self.at + self.over + turn * down - Vec3::Y * lifts;
         hips += self.away + (turn * Vec3::X * 0.045 * leg - Vec3::Y * 0.015) * ease;
         if let Some(neck) = neck {
@@ -1726,3 +1722,7 @@ mod tests {
         println!("{} rows, {:.3} ms a search ({sum})", lives.takes.rows.len(), began.elapsed().as_secs_f32() * 1000.0 / n as f32);
     }
 }
+
+#[cfg(test)]
+#[path = "shakes.rs"]
+mod shakes;
