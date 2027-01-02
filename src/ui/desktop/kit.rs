@@ -513,8 +513,38 @@ impl Kit {
     /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
     fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
         if let Some(by) = self.carries(to) {
+            let made = if matches!(to, Follows::Hat(_)) { self.off(GROWN_ON, points) } else { vec![] };
             points.iter_mut().zip(knots).for_each(|(p, k)| *p += k.pulls(&by));
+            // A hat goes with the skull alone, and others are broader at the nape: there its edge was up to 6 mm under the skin. It
+            // keeps the room it was made with, as much of it as hair needs.
+            if let Follows::Hat(head) = to {
+                let there = self.off(head, points);
+                for ((p, made), is) in points.iter_mut().zip(made).zip(there) {
+                    if let (Some((made, _)), Some((is, out))) = (made, is) {
+                        *p += out * (made.min(HATROOM) - is).max(0.0);
+                    }
+                }
+            }
         }
+    }
+
+    /// How far off the skin of a head each of these points lies, less than nothing inside, and which way is out there.
+    /// None beside an edge of what is asked, as round the ears, which are left out.
+    fn off(&self, head: &str, points: &[Vec3]) -> Vec<Option<(f32, Vec3)>> {
+        let Some(Head { points: skin, .. }) = self.heads.get(head) else { return vec![None; points.len()] };
+        let tris: Vec<[u16; 3]> = self.quads.iter().filter(|q| skin[q[0] as usize].y > 1.5 && !q.iter().any(|i| self.ears[*i as usize])).flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).filter(|t| t[0] != t[2] && t[1] != t[2]).collect();
+        let net = Net::new(skin, &tris);
+        points
+            .iter()
+            .map(|p| {
+                let knot = net.nearest(skin, &tris, *p);
+                let [a, b, c] = knot.at.map(|i| skin[i as usize]);
+                let on = a * knot.of.x + b * knot.of.y + c * knot.of.z;
+                let out = (b - a).cross(c - a).normalize_or_zero();
+                let out = if out.dot(on - SKULL) < 0.0 { -out } else { out };
+                ((*p - on).normalize_or(out).dot(out).abs() > 0.9).then(|| ((*p - on).dot(out), out))
+            })
+            .collect()
     }
 
     /// How far each point of the skin lies from that of the head a thing was made on.
@@ -762,6 +792,10 @@ struct Net {
 }
 
 const CELL: f32 = 0.03;
+/// The middle of a skull.
+const SKULL: Vec3 = Vec3::new(0.0, 1.61, 0.012);
+/// As much room as hair needs under a hat: it lies there 0.9 to 1.6 mm off the skin.
+const HATROOM: f32 = 0.003;
 
 impl Net {
     fn new(points: &[Vec3], tris: &[[u16; 3]]) -> Self {
@@ -1059,6 +1093,36 @@ mod tests {
     }
 
     /// Shared out among several, each point is tied as it is alone.
+    /// The points of the first mesh in a file of the page.
+    fn page(file: &str) -> Vec<Vec3> {
+        let glb = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/page/{file}.glb"))).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let (said, raw): (serde_json::Value, _) = (serde_json::from_slice(&glb[20..20 + long]).unwrap(), &glb[28 + long..]);
+        let is = &said["accessors"][said["meshes"][0]["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap() as usize];
+        let view = &said["bufferViews"][is["bufferView"].as_u64().unwrap() as usize];
+        let (from, step) = (view["byteOffset"].as_u64().unwrap_or(0) + is["byteOffset"].as_u64().unwrap_or(0), view["byteStride"].as_u64().unwrap_or(12));
+        let number = |at: u64| f32::from_le_bytes(raw[at as usize..at as usize + 4].try_into().unwrap());
+        (0..is["count"].as_u64().unwrap()).map(|i| Vec3::new(number(from + i * step), number(from + i * step + 4), number(from + i * step + 8))).collect()
+    }
+
+    #[test]
+    fn no_hat_sinks_into_a_broader_head() {
+        let kit = kit();
+        for hat in ["beanie", "flatcap", "felt", "straw", "souwester"] {
+            let points = page(&format!("{GROWN_ON}-hat-{hat}"));
+            let made = kit.off(GROWN_ON, &points);
+            for head in kit.heads.keys().filter(|h| super::super::folk::anew(h)) {
+                let to = Follows::Hat(head.clone());
+                let mut there = points.clone();
+                kit.carried(&mut there, &kit.tie(&points, &to), &to);
+                let less = kit.off(head, &there).into_iter().zip(&made).filter_map(|(is, made)| Some((made.as_ref()?.0.min(HATROOM) - is?.0) * 1000.0)).fold(0.0, f32::max);
+                let most = there.iter().zip(&points).map(|(is, was)| is.distance(*was) * 1000.0).fold(0.0, f32::max);
+                println!("{hat:9} {head:8} {less:.2} mm less room than it was made with at most, goes {most:.1} mm");
+                assert!(less < 0.8, "{hat} on {head}: {less} mm less room than it was made with");
+            }
+        }
+    }
+
     #[test]
     fn many_hands_tie_as_one_does() {
         let kit = kit();
