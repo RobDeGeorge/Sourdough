@@ -1,0 +1,63 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "bag-run",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Sword"
+    ],
+    [
+     0.5,
+     "Laser_Rifle"
+    ],
+    [
+     1.0,
+     "Portal_Gun"
+    ],
+    [
+     1.5,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.0,
+    70,
+    4
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
