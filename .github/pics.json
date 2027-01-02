@@ -1,0 +1,66 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_BLIND": "1",
+  "MINDTIDE_PATIENCE": "1500"
+ },
+ "views": [
+  {
+   "name": "covea",
+   "route": "tests/routes/cove.json",
+   "env": {
+    "MINDTIDE_AREA": "twinmoon_cove"
+   }
+  },
+  {
+   "name": "coveb",
+   "route": "tests/routes/cove.json",
+   "env": {
+    "MINDTIDE_AREA": "twinmoon_cove"
+   }
+  },
+  {
+   "name": "climbsa",
+   "route": "tests/routes/climbs.json",
+   "env": {
+    "MINDTIDE_AREA": "island_cove"
+   }
+  },
+  {
+   "name": "climbsb",
+   "route": "tests/routes/climbs.json",
+   "env": {
+    "MINDTIDE_AREA": "island_cove"
+   }
+  },
+  {
+   "name": "cavea",
+   "route": "tests/routes/island/cave.json",
+   "env": {
+    "MINDTIDE_AREA": "island_cove"
+   }
+  },
+  {
+   "name": "caveb",
+   "route": "tests/routes/island/cave.json",
+   "env": {
+    "MINDTIDE_AREA": "island_cove"
+   }
+  },
+  {
+   "name": "plantsa",
+   "route": "tests/routes/island/plants.json",
+   "env": {
+    "MINDTIDE_AREA": "island_cove"
+   }
+  },
+  {
+   "name": "plantsb",
+   "route": "tests/routes/island/plants.json",
+   "env": {
+    "MINDTIDE_AREA": "island_cove"
+   }
+  }
+ ],
+ "as": "routes"
+}
