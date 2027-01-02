@@ -1,0 +1,324 @@
+//! How everything one can hold lies on the body, and how it gets from there into the hand and back (notes 156 and 161): places and ways
+//! only, nothing of the world. The numbers of each thing are in `assets/things/holds.json`, none are here. `holster.rs` hangs what is not
+//! in use, `draw.rs` goes the ways, `in_hand.rs` says what is wanted.
+//!
+//! The ways were sought by trying (claude-8, 1 January 2027): many thousand bent lines, and kept was the one on which neither the thing nor
+//! the fore-arm touched any of three dressed bodies, one of them made a fifth wider. A test in `clipping.rs` goes them with people
+//! dressed on the character page.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use bevy::prelude::*;
+use serde::Deserialize;
+
+use super::clearance::Bulk;
+use super::gait::{CHEST, HIPS, LEGS, Places, Pose as Body, smooth};
+use super::swing::Pose;
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum On {
+    Chest,
+    Hips,
+    /// The right one.
+    Thigh,
+}
+
+impl On {
+    fn bone(self) -> usize {
+        match self {
+            On::Chest => CHEST,
+            On::Hips => HIPS,
+            On::Thigh => LEGS[1][1],
+        }
+    }
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+struct Lies {
+    at: [f32; 3],
+    turn: [f32; 4],
+}
+
+impl Lies {
+    fn pose(self) -> Pose {
+        Pose { at: self.at.into(), turn: Quat::from_array(self.turn).normalize() }
+    }
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+struct Home {
+    on: On,
+    at: [f32; 3],
+    turn: [f32; 4],
+    out: [f32; 3],
+}
+
+impl Home {
+    /// Moved so much further out.
+    fn pose(&self, off: f32) -> Pose {
+        Pose { at: Vec3::from(self.at) + Vec3::from(self.out).normalize() * off, turn: Quat::from_array(self.turn).normalize() }
+    }
+}
+
+/// How one's own fingers close round it: see `holds.json`.
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Grip {
+    pub fingers: [f32; 5],
+    pub ends: f32,
+    pub palm: [f32; 3],
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Held {
+    home: Home,
+    way: [Lies; 2],
+    shape: Vec<[f32; 4]>,
+    pub away: f32,
+    pub up: f32,
+    pub reach: f32,
+    /// It is in a pouch there, and not seen.
+    #[serde(default)]
+    pub pouch: bool,
+    pub grip: Option<Grip>,
+}
+
+#[derive(Deserialize)]
+struct File {
+    things: BTreeMap<String, Held>,
+}
+
+fn all() -> &'static BTreeMap<String, Held> {
+    static ALL: OnceLock<BTreeMap<String, Held>> = OnceLock::new();
+    ALL.get_or_init(|| serde_json::from_str::<File>(include_str!("../../assets/things/holds.json")).expect("holds.json").things)
+}
+
+/// What is said of a thing. None: it has no place on the body yet.
+pub fn of(name: &str) -> Option<&'static Held> {
+    all().get(name)
+}
+
+/// Where the trunk is that things hang on: chest, hips and the right thigh, each as what brings a place of somebody upright, counted from the eye, to where
+/// it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trunk {
+    chest: (Vec3, Quat),
+    hips: (Vec3, Quat),
+    thigh: (Vec3, Quat),
+}
+
+impl Trunk {
+    pub fn of(body: &Body, rest: &Places, eyes: Vec3) -> Self {
+        let bone = |b: usize| (body.at[b] - body.turn[b] * (rest[b] - eyes), body.turn[b]);
+        Self { chest: bone(On::Chest.bone()), hips: bone(On::Hips.bone()), thigh: bone(On::Thigh.bone()) }
+    }
+
+    /// The same by chest and hips as they are drawn: a breath and a round back move them a little.
+    pub fn drawn(chest: &Transform, hips: &Transform, body: &Body, rest: &Places, eyes: Vec3) -> Self {
+        let bone = |now: &Transform, b: usize| (now.translation - now.rotation * (rest[b] - eyes), now.rotation);
+        Self { chest: bone(chest, CHEST), hips: bone(hips, HIPS), ..Self::of(body, rest, eyes) }
+    }
+
+    /// The same in the next picture: see `next`.
+    pub fn guess(was: [Self; 3], dt: [f32; 2]) -> Self {
+        Self { chest: next(was.map(|w| w.chest), dt), hips: next(was.map(|w| w.hips), dt), thigh: next(was.map(|w| w.thigh), dt) }
+    }
+
+    fn put(&self, on: On, p: Pose) -> Pose {
+        let (at, turn) = match on {
+            On::Chest => self.chest,
+            On::Hips => self.hips,
+            On::Thigh => self.thigh,
+        };
+        Pose { at: at + turn * p.at, turn: turn * p.turn }
+    }
+
+    /// The same as somebody sees it whose eye is there and looks that way.
+    pub fn seen(&self, eye: Vec3, look: Quat) -> Self {
+        let back = look.inverse();
+        let see = |(at, turn): (Vec3, Quat)| (back * (at - eye), back * turn);
+        Self { chest: see(self.chest), hips: see(self.hips), thigh: see(self.thigh) }
+    }
+}
+
+/// Home and the two places on the way, in this order.
+pub type Way = [Pose; 3];
+
+impl Held {
+    /// How far out of its place it has to be moved to lie on the clothes of somebody, `bulk`, and not in them. Never more than a hand's
+    /// breadth and a half: then it is the numbers that are wrong.
+    pub fn fits(&self, bulk: &Bulk, rest: &Places, eyes: Vec3) -> f32 {
+        const STEP: f32 = 0.004;
+        let still = Body { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        // From a little further in than it is said: whoever is slim has it close.
+        (-15..38)
+            .map(|k| k as f32 * STEP)
+            .find(|off| {
+                self.balls(self.home.pose(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
+            })
+            .unwrap_or(0.15)
+    }
+
+    /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
+    pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
+        let home = self.home.pose(off);
+        let first = self.way[0].pose();
+        [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
+    }
+
+    pub fn on_the_back(&self) -> bool {
+        self.home.on == On::Chest
+    }
+
+    /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
+    pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
+        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+    }
+
+    /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
+    /// thighs are where somebody upright has nothing. `gripped`: how far a hand has come that takes it from home, 0 to 1. It sees a little ahead and behind, so it goes aside before it has to, and softly.
+    pub fn aside(&self, way: &Way, held: Pose, k: f32, gripped: f32, near: Near) -> Vec3 {
+        const SEES: f32 = 0.20;
+        let passes = |k: f32, by: Vec3| {
+            let at = along(way, held, k);
+            clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).chain(arm(at.at + by, near.shoulder)).collect())
+        };
+        let ahead = (-4..=4)
+            .map(|j| j as f32 / 5.0)
+            .map(|j| passes((k + j * SEES).clamp(0.0, 1.0), Vec3::ZERO) * (1.0 - j.abs()))
+            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+            .unwrap_or_default();
+        // At home it is where it hangs, and in the hand `apart.rs` sees to it.
+        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k).max(gripped));
+        // Half way between two places that are clear there may be something.
+        let at = along(way, held, k);
+        clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
+    }
+
+    /// The balls that fill it, with its grip there.
+    pub fn balls(&self, at: Pose) -> impl Iterator<Item = (Vec3, f32)> + '_ {
+        self.shape.iter().map(move |b| (at.at + at.turn * Vec3::new(b[0], b[1], b[2]), b[3]))
+    }
+}
+
+/// So far along the way from home, 0, to where it is held, 1: a bend without a corner that leaves towards the first place and arrives
+/// from the second.
+pub fn along(way: &Way, held: Pose, k: f32) -> Pose {
+    let [a, b, c] = *way;
+    let (ab, bc, cd) = (a.towards(b, k), b.towards(c, k), c.towards(held, k));
+    ab.towards(bc, k).towards(bc.towards(cd, k), k)
+}
+
+/// The body as somebody sees it who wears it: how deep a ball lies in it, and the way out; and where the right shoulder is.
+#[derive(Clone, Copy)]
+pub struct Near<'a> {
+    pub inside: &'a dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>,
+    pub shoulder: Vec3,
+}
+
+/// Where a bone will be in the next picture, by where it was in the last three, the newest last, and how long the last two took. In a run
+/// a shin is flung up behind, and what is carried gets its place before the body does: so how it gets faster counts as well.
+fn next(was: [(Vec3, Quat); 3], dt: [f32; 2]) -> (Vec3, Quat) {
+    let dt = dt.map(|dt| dt.max(1e-3));
+    let goes = |a: Vec3, b: Vec3, dt: f32| (b - a) / dt;
+    let turns = |a: Quat, b: Quat, dt: f32| {
+        let by = b * a.inverse();
+        (if by.w < 0.0 { -by } else { by }).normalize().to_scaled_axis() / dt
+    };
+    let ahead = |before: Vec3, now: Vec3, most: f32| (now + (now - before).clamp_length_max(most)) * dt[1];
+    let [(a0, q0), (a1, q1), (a2, q2)] = was;
+    let at = a2 + ahead(goes(a0, a1, dt[0]), goes(a1, a2, dt[1]), 4.0);
+    (at, (Quat::from_scaled_axis(ahead(turns(q0, q1, dt[0]), turns(q1, q2, dt[1]), 8.0)) * q2).normalize())
+}
+
+/// The whole body in the next picture: see `next`.
+pub fn guess(was: [&Body; 3], dt: [f32; 2]) -> Body {
+    let all: [(Vec3, Quat); 27] = std::array::from_fn(|b| next(was.map(|w| (w.at[b], w.turn[b])), dt));
+    Body { at: all.map(|a| a.0), turn: all.map(|a| a.1), ..*was[2] }
+}
+
+/// How far all these balls have to go for none to be in the body, if they have gone so far already. All that are inside push together, or
+/// it would go to and fro between chest and thigh for ever; and the longer it takes, the more it goes out to the right, or up where a heel is
+/// flung up behind.
+fn clear(mut by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
+    for i in 0..24 {
+        let (mut most, mut sum, mut free) = ((0.0, Vec3::X), Vec3::ZERO, Vec3::X);
+        for (at, (deep, out)) in balls(by).into_iter().filter_map(|(at, round)| Some((at, (near.inside)(at, round)?))) {
+            sum += out * deep;
+            if deep > most.0 {
+                most = (deep, out);
+                free = if at.z > 0.12 && at.y < -0.70 { Vec3::Y } else { Vec3::X };
+            }
+        }
+        if most.0 < 0.002 {
+            break;
+        }
+        let out = (sum.normalize_or_zero() + free * 0.06 * i as f32).normalize_or(free);
+        by += out * ((most.0 + 0.002) / out.dot(most.1).clamp(0.35, 1.0)).min(0.05);
+    }
+    by.clamp_length_max(0.40)
+}
+
+/// Hand and fore-arm of a right arm whose hand is there.
+fn arm(hand: Vec3, shoulder: Vec3) -> [(Vec3, f32); 3] {
+    let bent = elbow(hand, shoulder);
+    [(hand, 0.035), (hand.lerp(bent, 0.35), 0.035), (hand.lerp(bent, 0.7), 0.04)]
+}
+
+/// How far the empty hand there has to go aside to be beside the body and not in it.
+pub fn beside(hand: Vec3, near: Near) -> Vec3 {
+    clear(Vec3::ZERO, near, &|by| arm(hand + by, near.shoulder).to_vec())
+}
+
+/// Where the right shoulder is of somebody upright.
+pub const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
+
+/// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side
+/// and a little down. Arms are as long as most people's.
+pub fn elbow(hand: Vec3, shoulder: Vec3) -> Vec3 {
+    const LONG: [f32; 2] = [0.27, 0.25];
+    let to = hand - shoulder;
+    let far = to.length().clamp(0.05, LONG[0] + LONG[1] - 0.001);
+    let way = to.normalize_or(Vec3::NEG_Y);
+    let up = (far * far + LONG[0] * LONG[0] - LONG[1] * LONG[1]) / (2.0 * far);
+    let out = Vec3::new(0.8, -0.25, 0.15).reject_from_normalized(way).normalize_or(Vec3::X);
+    shoulder + way * up + out * (LONG[0] * LONG[0] - up * up).max(0.0).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_said_of_every_thing_can_be_used() {
+        let far = |b: &[f32; 4]| Vec3::new(b[0], b[1], b[2]).length();
+        for name in ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"] {
+            let it = of(name).unwrap_or_else(|| panic!("{name} has no place on the body"));
+            assert!(!it.shape.is_empty() && it.shape.iter().all(|b| b[3] > 0.005 && far(b) < 1.0), "{name}");
+            // The owner's note 161 by Maud: a third of a second for small things, just over half a one for long ones, both halves together.
+            let long = it.shape.iter().any(|b| far(b) > 0.45);
+            assert!(it.away + it.reach + it.up <= if long { 0.555 } else { 0.42 }, "{name} takes {}", it.away + it.reach + it.up);
+        }
+        assert!(of("Spoon").is_none());
+    }
+
+    #[test]
+    fn a_way_begins_at_home_and_ends_in_the_hand_and_goes_along_with_whoever_turns() {
+        let (rest, eyes) = (crate::world::gait::tests::made().0, Vec3::new(0.0, 1.62, -0.11));
+        let still = Body { at: rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        let trunk = Trunk::of(&still, &rest, eyes);
+        let it = of("Axe").unwrap();
+        let way = it.way(&trunk, 0.0);
+        let held = Pose { at: eyes + Vec3::new(0.3, -0.37, -0.58), turn: Quat::IDENTITY };
+        assert!(way[0].at.distance(eyes + it.home.pose(0.0).at) < 1e-5);
+        assert!(along(&way, held, 0.0).at.distance(way[0].at) < 1e-5 && along(&way, held, 1.0).at.distance(held.at) < 1e-5);
+        // Whoever turns round has it on the back still, and sees it where it was.
+        let round = Quat::from_rotation_y(2.0);
+        let turned = Body { at: rest.map(|p| round * p), turn: [round; 27], ..still };
+        let there = it.way(&Trunk::of(&turned, &rest, eyes), 0.0)[0];
+        assert!(there.at.distance(round * way[0].at) < 1e-4);
+        let seen = it.way(&Trunk::of(&turned, &rest, eyes).seen(round * eyes, round), 0.0)[0];
+        assert!(seen.at.distance(it.home.pose(0.0).at) < 1e-4 && seen.turn.angle_between(it.home.pose(0.0).turn) < 1e-2);
+    }
+}
