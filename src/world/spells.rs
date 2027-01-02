@@ -400,8 +400,9 @@ fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spel
 /// The ring over the book, `spell_wheel.rs`: it hangs on the book, wherever that is held, and stands as the eye looks.
 #[allow(clippy::type_complexity)]
 fn lay_ring(
-    wheel: Res<Wheel>,
+    (wheel, apart): (Res<Wheel>, Res<super::apart::Apart>),
     (feel, switches): (Res<Feel>, Res<Switches>),
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Ring>, Without<Seal>, Without<Mote>)>,
     books: Query<&Transform, (With<Book>, Without<Ring>, Without<Seal>, Without<Mote>)>,
     mut rings: Query<(&mut Transform, &mut Visibility), With<Ring>>,
     mut lives: Query<&mut Visibility, (With<Lives>, Without<Ring>)>,
@@ -421,9 +422,20 @@ fn lay_ring(
     if !shows {
         return;
     }
-    *at = Transform { translation: book.translation, rotation: book.rotation * turn_of().inverse(), scale: Vec3::ONE };
-    let page = Transform::from_rotation(turn_of()) * on_page();
-    spell_wheel::lay(&wheel, pages(&switches), (page, PALM - HELD, -HELD, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
+    *at = hangs(book, &camera, apart.near());
+    // Where the book is from it, and its sign: under the ring, or nearer to the body than that.
+    let back = at.rotation.inverse();
+    let page = Transform { translation: back * (book.translation - at.translation), rotation: back * book.rotation, scale: Vec3::ONE } * on_page();
+    let (palm, eye) = (PALM + apart.palm() - HELD, -HELD);
+    spell_wheel::lay(&wheel, pages(&switches), (page, palm, eye, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
+}
+
+/// Where the ring hangs: on the book. Before a wall the book is drawn in (`apart.rs`), and with it the ring would stand round one's head: so
+/// it stays where the book was for the eye, and `spell_wheel::nearer` keeps it out of the wall.
+fn hangs(book: &Transform, camera: &Transform, drawn_in: f32) -> Transform {
+    let k = (drawn_in * 4.0).min(1.0);
+    let (at, turn) = (book.translation, book.rotation * turn_of().inverse());
+    Transform { translation: at.lerp(camera.transform_point(HELD), k), rotation: turn.slerp(camera.rotation, k), scale: Vec3::ONE }
 }
 
 /// No ring any more, at once: the signs are on their pages, and the hand turns the view again.
@@ -471,7 +483,7 @@ fn way(from: Vec3, to: Vec3, speed: f32, falls: f32) -> Vec3 {
 fn wield(
     mut commands: Commands,
     (time, kit, feel, switches): (Res<Time>, Res<shots::Kit>, Res<Feel>, Res<Switches>),
-    (mut intent, mut wheel): (ResMut<PlayerIntent>, ResMut<Wheel>),
+    (mut intent, mut wheel, apart): (ResMut<PlayerIntent>, ResMut<Wheel>, Res<super::apart::Apart>),
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
@@ -522,7 +534,8 @@ fn wield(
         casting.0 = Transform::from_translation(aside).with_rotation(Quat::from_scaled_axis(turned));
         // Ice hangs down from this point as far as the palm: while it is small the point is lower, so that its foot stays in the hand.
         let sinks = if spell.what() == Some(What::IceSpike) { ICE_FOOT * (1.0 - book.full().max(0.15)) } else { 0.0 };
-        let from = camera.transform_point(PALM + aside - Vec3::Y * sinks);
+        // Before a wall it comes back with the hand it lies in.
+        let from = camera.transform_point(PALM + apart.palm() + aside - Vec3::Y * sinks);
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
@@ -858,6 +871,20 @@ mod tests {
         assert!(wheel.busy() && book.lifted > 0.0);
         put_back(&mut book, &mut wheel, &mut intent);
         assert!(!wheel.busy() && !wheel.seen() && book.lifted == 0.0 && intent.lent.is_none());
+    }
+
+    /// Before a wall one chooses as anywhere: the ring stays before the eye while the book goes to the body; and in the open it hangs on the book.
+    #[test]
+    fn the_ring_stays_where_it_is_seen() {
+        let camera = Transform::from_xyz(3.0, 2.0, 1.0).with_rotation(Quat::from_euler(EulerRot::YXZ, 0.7, -0.5, 0.0));
+        let held = Transform { translation: camera.transform_point(HELD), rotation: camera.rotation * turn_of(), scale: Vec3::ONE };
+        let close = Transform { translation: camera.transform_point(Vec3::new(-0.16, -0.32, -0.15)), ..held };
+        let sways = Transform { translation: held.translation + Vec3::X * 0.02, ..held };
+        assert!(hangs(&close, &camera, 1.0).translation.distance(held.translation) < 1e-4);
+        assert_eq!(hangs(&sways, &camera, 0.0).translation, sways.translation);
+        for book in [held, close] {
+            assert!(hangs(&book, &camera, 1.0).rotation.angle_between(camera.rotation) < 1e-3);
+        }
     }
 
     #[test]
