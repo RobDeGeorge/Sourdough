@@ -37,6 +37,8 @@ const GIVES_STANDING: f32 = 0.24;
 const ANKLE: (f32, f32) = (0.60, 0.30);
 /// From the ball of a foot back to under its heel.
 const SOLE: f32 = 0.17;
+/// How thick a leg is towards the other one, in metres, without the cloth: down the thigh from its middle, down the shin, along the foot.
+const THICK: [[f32; 4]; 3] = [[0.070, 0.067, 0.064, 0.060], [0.060, 0.057, 0.048, 0.044], [0.046, 0.050, 0.045, 0.045]];
 /// How thick a knee is, from the joint to its front.
 const KNEE_DEEP: f32 = 0.075;
 
@@ -435,6 +437,9 @@ pub struct Lives {
     pub ease: f32,
     /// The feet find their footing on slopes, and hips and feet do not lag behind the ground there.
     pub footing: bool,
+    /// No leg goes through the other one; and how far they keep apart besides, for the sake of what is worn.
+    pub clear: bool,
+    pub wide: f32,
     /// How much one does in a slide (`slide_lively` on the page Movement).
     pub lively: f32,
     /// How far one stands at ease by now, for how long, and on which leg: 1 is the right one.
@@ -453,7 +458,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -1089,6 +1094,29 @@ impl Lives {
             }
         }
 
+        // No leg goes through the other: the one that bears nobody goes round it, out from the hip.
+        if self.clear && !m.sliding {
+            let free = [0, 1].map(|l| self.feet[l].held.is_none());
+            for _ in 0..5 {
+                let [left, right] = [0, 1].map(|l| {
+                    let [_, thigh, _, shin, foot, toe] = LEGS[l];
+                    let hip = hips + own[0] * part(HIPS, thigh);
+                    let (bend, ankle) = knee(hip, ankles[l], part(thigh, shin).length(), part(shin, foot).length(), turn * self.feet[l].points);
+                    [hip.lerp(bend, 0.4), bend, ankle, ankle + out.turn[foot] * part(foot, toe)]
+                });
+                let over = meets(&left, &right) + self.wide;
+                if over < 0.001 || free == [false; 2] {
+                    break;
+                }
+                for l in (0..2).filter(|l| free[*l]) {
+                    let by = turn * Vec3::X * side(l) * over * if free == [true; 2] { 0.5 } else { 1.0 };
+                    ankles[l] += by;
+                    self.feet[l].was += by;
+                    self.feet[l].off.0 += by;
+                }
+            }
+        }
+
         out.at[HIPS] = hips;
         out.at[SPINE] = hips + out.turn[HIPS] * part(HIPS, SPINE);
         out.at[CHEST] = out.at[SPINE] + out.turn[SPINE] * part(SPINE, CHEST);
@@ -1165,6 +1193,13 @@ impl Lives {
         out.turn = out.turn.map(|q| q.normalize());
         out
     }
+}
+
+/// How deep two legs are in one another, or less than nothing: each from the thigh to the knee, the ankle and the ball.
+fn meets(left: &[Vec3; 4], right: &[Vec3; 4]) -> f32 {
+    let round = |leg: &[Vec3; 4]| -> [(Vec3, f32); 12] { std::array::from_fn(|i| (leg[i / 4].lerp(leg[i / 4 + 1], (i % 4) as f32 / 3.0), THICK[i / 4][i % 4])) };
+    let (left, right) = (round(left), round(right));
+    left.iter().flat_map(|a| right.iter().map(move |b| a.1 + b.1 - a.0.distance(b.0))).fold(f32::MIN, f32::max)
 }
 
 /// How much higher ground that faces so is, so far on.
@@ -1402,6 +1437,65 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Landing from a jump, on the spot, walking, running, turning and from high up, no leg goes through the other (note 174).
+    #[test]
+    fn landing_the_legs_go_round_each_other() {
+        let rest = super::super::bones::tests::like();
+        let (dt, mut said, mut worst) = (1.0 / 60.0, vec![], 0.0f32);
+        for clear in [false, true] {
+            for (what, fast, turns, high) in [("on the spot", 0.0, 0.0, 0.0), ("walking", 2.0, 0.0, 0.0), ("jogging", 4.6, 0.0, 0.0), ("running", 8.4, 0.0, 0.0), ("turning", 4.6, 2.5, 0.0), ("far down", 4.6, 0.0, 6.0)] {
+                let (mut many, mut all, mut most, mut jump) = (0, 0, 0.0f32, 0.0f32);
+                // Off at a different moment of the step each time.
+                for start in 0..12 {
+                    let mut lives = Lives::new(&rest);
+                    lives.clear = clear;
+                    let (mut feet, mut up, mut yaw, mut last) = (Vec3::Y * high, 0.0f32, 0.0f32, None::<Pose>);
+                    let (off, mut landed) = (1.5 + start as f32 * 0.07, None::<f32>);
+                    for i in 0..(5.0 / dt) as usize {
+                        let t = i as f32 * dt;
+                        let on = feet.y <= if t < off { high } else { 0.0 } && up <= 0.0;
+                        if t >= off && t - dt < off {
+                            up = 5.4;
+                        } else if t >= off && !on {
+                            up -= 14.5 * dt;
+                        } else if on {
+                            up = 0.0;
+                        }
+                        if t > off + 0.1 && on && landed.is_none() {
+                            landed = Some(t);
+                        }
+                        yaw += if t > off && landed.is_none() { turns * dt } else { 0.0 };
+                        let fast = if landed.is_some_and(|l| t > l + 0.1) { 0.0 } else { fast };
+                        let vel = facing(yaw) * Vec3::NEG_Z * fast + Vec3::Y * up;
+                        feet += vel * dt;
+                        feet.y = feet.y.max(if t < off { high } else { 0.0 });
+                        let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw, pitch: 0.0, holds: [None; 2], vel, ground: up == 0.0, low: false, sliding: false, dt };
+                        let floor = if t < off { high } else { 0.0 };
+                        let b = lives.step(&m, &rest, None, &|_| (floor, Vec3::Y));
+                        if landed.is_some_and(|l| t < l + 1.2) {
+                            let [left, right] = LEGS.map(|[_, thigh, _, shin, foot, toe]| [b.at[thigh].lerp(b.at[shin], 0.4), b.at[shin], b.at[foot], b.at[toe]]);
+                            let deep = meets(&left, &right);
+                            all += 1;
+                            many += usize::from(deep > 0.005);
+                            most = most.max(deep);
+                            if let Some(last) = &last {
+                                jump = LEGS.iter().flatten().map(|j| (b.at[*j] - last.at[*j] - vel * dt).length()).fold(jump, f32::max);
+                            }
+                        }
+                        last = Some(b);
+                    }
+                }
+                let share = many as f32 * 100.0 / all.max(1) as f32;
+                if clear {
+                    worst = worst.max(share);
+                }
+                said.push(format!("{}{what}: {share:.1}% {:.0}mm jump {:.0}mm", if clear { "" } else { "old " }, most * 1000.0, jump * 1000.0));
+            }
+        }
+        println!("LANDS {}", said.join("; "));
+        assert!(worst < 2.0, "{}", said.join("; "));
     }
 
     /// However long a picture takes, whoever goes bent low stays whole, and neither goes past it nor comes up too far.
