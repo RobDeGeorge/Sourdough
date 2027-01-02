@@ -396,6 +396,8 @@ pub struct Lives {
     wanted: Vec3,
     wants_yaw: f32,
     base: f32,
+    /// How high the soles were in the picture before, and how fast they go up or down, over a while.
+    climbs: (f32, f32),
     /// In the air: which jump, from where, and for how long.
     leap: Option<(usize, f32)>,
     lands: f32,
@@ -445,7 +447,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, climbs: (0.0, 0.0), leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -699,7 +701,13 @@ impl Lives {
         let left = wrap(m.yaw - self.yaw);
         self.yaw = wrap(self.yaw + left - left.clamp(-1.5, 1.5));
         // Up a step the hips follow the feet; in the air they are where one is.
-        let k = if first || !m.ground { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / 0.05).exp() };
+        // Sliding, one goes over humps and not into every hollow: slower still, but along with a slope, or one would hang over it or be in it.
+        let rate = if first || dt <= 0.0 { 0.0 } else { (m.feet.y - self.climbs.0) / dt };
+        self.climbs = (m.feet.y, if first || !m.ground { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.12).exp()) });
+        if m.sliding && m.ground {
+            self.base += self.climbs.1 * dt;
+        }
+        let k = if first || !m.ground { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding { 0.12 } else { 0.05 }).exp() };
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
 
@@ -953,7 +961,7 @@ impl Lives {
             // And one that is just being set down takes the height of where it comes down.
             let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
-            foot.ground += (high - foot.ground) * (1.0 - (-18.0 * dt).exp());
+            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 4.0 } else { 18.0 } * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
             let down = m.ground && (row.down[leg] || plays) && foot.free == 0.0;

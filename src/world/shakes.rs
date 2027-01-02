@@ -205,7 +205,8 @@ fn nothing_in_a_figure_shakes() {
     panic!("SHAKES mm over 6 a second, mean/worst hundredth || {}", said.join(" || "));
 }
 
-/// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second.
+/// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second, and over humps and hollows of
+/// a hand's height, which come four to sixteen times a second then, no more than four times.
 #[test]
 fn no_knee_shakes_in_a_slide() {
     let (mut wrong, mut said) = (vec![], vec![]);
@@ -219,7 +220,7 @@ fn no_knee_shakes_in_a_slide() {
                 let many = (0..3).map(|k| turns_round(slid.iter().map(|p| (p.turn[HIPS].inverse() * (p.at[shin] - p.at[thigh]))[k]), 0.003)).max().unwrap() as f32 / secs;
                 let high = turns_round(slid.iter().map(|p| p.at[shin].y), 0.003) as f32 / secs;
                 let line = format!("{} turning {turns} at {fps}, leg {leg}: round {many:.1} times a second from the hips, {high:.1} in height", if on_rough { "rough" } else { "flat" });
-                if many > 2.0 || !on_rough && high > 2.0 {
+                if many > if on_rough { 4.0 } else { 2.0 } || !on_rough && high > 2.0 {
                     wrong.push(line.clone());
                 }
                 said.push(line);
