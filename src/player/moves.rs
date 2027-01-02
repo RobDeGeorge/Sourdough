@@ -1499,10 +1499,23 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, (least, high): (f32, f32
         let parts = |a: Vec3, b: Vec3| (1..=(a.distance(b) / 0.2).ceil() as usize).map(move |i| a.move_towards(b, i as f32 * 0.2));
         parts(feet, by).chain(parts(by, to)).all(free)
     };
+    // On a bough one stays, and comes to its middle: 40 cm past the edge there often is none any more, nor does a sprinter mean to go over it.
+    let mut only = firm.clone();
+    only.mask = LayerMask(only.mask.0 & BOUGH.0);
+    let on_wood = (0..5).any(|i| space.cast_ray((top_at(face + i as f32 * 0.02) + Vec3::Y * 0.2).real(), Dir3::NEG_Y, 0.3, true, &only).is_some());
+    if let Some((begins, ends, rise)) = bough(grips, way, BODY_RADIUS + 0.1, low) {
+        let (by, takes) = (by + Vec3::Y * rise.max(0.0), r.climb + r.climb_more * top);
+        let clear = |to: &Vec3| {
+            let parts = |a: Vec3, b: Vec3| (1..=(a.distance(b) / 0.2).ceil() as usize).map(move |i| a.move_towards(b, i as f32 * 0.2));
+            parts(feet, by).chain(parts(by, *to)).all(free)
+        };
+        let to = [0.5, 0.25, 0.75].into_iter().map(|share| top_at(face + begins + (ends - begins) * share) + Vec3::Y * rise).find(clear)?;
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes, then: Vec3::ZERO, edge: grips, past: false, quick: false });
+    }
     // Past it, with room to come down there?
     let past = top_at(face + r.thin + BODY_RADIUS + 0.05);
     let drops = |far: f32| ray(top_at(far) + Vec3::Y * 0.05, Dir3::NEG_Y, 0.45).is_none();
-    if top <= r.vault && drops(face + r.thin) && drops(face + r.thin + BODY_RADIUS) && clear(past) {
+    if top <= r.vault && !on_wood && drops(face + r.thin) && drops(face + r.thin + BODY_RADIUS) && clear(past) {
         // As soon as the body is past the far edge, and not later.
         let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
         let to = top_at(edge + BODY_RADIUS + 0.05);
@@ -1510,7 +1523,7 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, (least, high): (f32, f32
         return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge: grips, past: true, quick: false });
     }
     let to = top_at(face + BODY_RADIUS + 0.1);
-    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge: grips, past: false, quick: false })
+    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: if on_wood { Vec3::ZERO } else { way * speed * r.climb_keeps }, edge: grips, past: false, quick: false })
 }
 
 #[cfg(test)]
@@ -1771,6 +1784,25 @@ mod tests {
             assert!(path.iter().any(|(_, s)| s.hanging()), "{wide}: never hung: {:?}", path.last());
             let end = path.last().unwrap().0;
             assert!(end.ground.is_some() && !end.low && (end.feet().y - 4.0).abs() < 0.06 && (-0.1..wide + 0.1).contains(&end.pos.x), "{wide}: {:.2?}", path.iter().step_by(8).map(|(m, _)| m.feet()).collect::<Vec<_>>());
+        }
+    }
+
+    /// At a sprint it is another way up than from hanging, and 8 of 8 went on falling.
+    #[test]
+    fn a_sprinter_comes_to_stand_on_a_bough_too() {
+        for wide in [0.12, 0.2, 0.3, 0.6] {
+            for from in [3.4, 2.8, 2.4] {
+                let mut app = world([]);
+                app.world_mut().spawn((RigidBody::Static, Collider::cuboid(wide, 0.3, 6.0), Transform::from_xyz(wide / 2.0, 3.85, 0.0), CollisionLayers::new(BOUGH, LayerMask::ALL)));
+                (0..5).for_each(|_| app.update());
+                let up = std::sync::atomic::AtomicBool::new(false);
+                let path = steered(&mut app, Vec3::new(-1.2, from, 0.0), 4.0, true, true, move |m, _, _| {
+                    let up = up.fetch_or(m.low, std::sync::atomic::Ordering::Relaxed) || m.low;
+                    (if up { Vec3::ZERO } else { Vec3::X }, false, false)
+                });
+                let end = path.last().unwrap().0;
+                assert!(end.ground.is_some() && !end.low && (end.feet().y - 4.0).abs() < 0.06 && (-0.1..wide + 0.1).contains(&end.pos.x), "{wide} from {from}: {:.2?}", path.iter().step_by(8).map(|(m, _)| m.feet()).collect::<Vec<_>>());
+            }
         }
     }
 
