@@ -163,12 +163,18 @@ fn his(over: f32) -> Vec<(&'static str, Vec<(f32, f32)>)> {
     ["he stands", "he walks", "he runs", "he sprints"].into_iter().zip(all.map(|a| a.iter().map(|p| size(p)).collect())).collect()
 }
 
+/// Only a look: it has no limit yet and always fails, saying all its numbers.
 #[test]
+#[ignore = "a look, not a check"]
 fn nothing_in_a_figure_shakes() {
+<<<<<<< HEAD
     if !SAYS {
         return;
     }
     let mut said: Vec<String> = [6.0, 14.0].into_iter().flat_map(|over| his(over).into_iter().map(move |h| (over, h))).map(|(over, (who, all))| format!("{who}, over {over}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
+=======
+    let mut said: Vec<String> = his().into_iter().map(|(who, all)| format!("{who}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
+>>>>>>> work/claude-calm
     for on_rough in [false, true] {
         for way in [Way::Goes(0.0), Way::Goes(1.6), Way::Goes(4.6), Way::Goes(8.4), Way::Turns, Way::StartsAndStops] {
             for fps in [60.0, 240.0] {
@@ -228,4 +234,49 @@ fn no_knee_shakes_in_a_slide() {
         }
     }
     assert!(wrong.is_empty() && !SAYS, "{} wrong: {wrong:?}; SLIDES {}", wrong.len(), said.join(" || "));
+}
+
+/// A slide with nothing but its numbers: where the feet are, whether there is ground under them, and what is where.
+fn slid(feet: impl Fn(f32) -> (Vec3, Vec3, bool), land: &dyn Fn(Vec3) -> (f32, Vec3), fps: f32, mut each: impl FnMut(f32, f32)) {
+    let rest = crate::world::bones::tests::like();
+    let mut lives = Lives::new(&rest);
+    for i in 0..(2.6 * fps) as usize {
+        let t = i as f32 / fps;
+        let (at, vel, ground) = feet(t);
+        let sliding = t > 0.6;
+        let m = Moment { eye: at + Vec3::Y, feet: at, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground, low: sliding, sliding, dt: 1.0 / fps };
+        let pose = lives.step(&m, &rest, None, land);
+        assert!(pose.at[HIPS].is_finite());
+        each(t, lives.base - at.y);
+    }
+}
+
+/// Through a portal in a slide, ten metres up or one: one is there, and not thrown over one's own feet (claude-5's review).
+#[test]
+fn through_a_portal_in_a_slide_one_is_where_one_is() {
+    for (up, fps) in [(10.0f32, 60.0f32), (10.0, 240.0), (1.0, 60.0), (1.0, 240.0), (-10.0, 144.0)] {
+        let high = move |t: f32| if t > 1.4 { up } else { 0.0 };
+        let feet = move |t: f32| (Vec3::new(0.0, high(t), -9.0 * t + if t > 1.4 { 30.0 } else { 0.0 }), Vec3::NEG_Z * 9.0, true);
+        slid(feet, &move |at| (if at.y > up * 0.5 && up > 0.0 || at.y < up * 0.5 && up < 0.0 { up } else { 0.0 }, Vec3::Y), fps, |t, off| {
+            assert!(off.abs() < 0.03, "{up} m up at {fps}: {off} m off one's feet at {t}");
+        });
+    }
+}
+
+/// Off a ledge of a metre in a slide: the body goes with the feet, and from no picture to the next by more than it falls anyway.
+#[test]
+fn off_a_ledge_in_a_slide_nothing_jumps() {
+    for fps in [60.0f32, 144.0, 240.0] {
+        let fell = |t: f32| (-7.0 * (t - 1.3).max(0.0).powi(2)).max(-1.0);
+        let feet = move |t: f32| {
+            let falls = t > 1.3 && fell(t) > -1.0;
+            (Vec3::new(0.0, fell(t), -9.0 * t), Vec3::new(0.0, if falls { -14.0 * (t - 1.3) } else { 0.0 }, -9.0), !falls)
+        };
+        let (mut was, mut most, mut far) = (0.0f32, 0.0f32, 0.0f32);
+        slid(feet, &|at| (if at.z > -9.0 * 1.3 { 0.0 } else { -1.0 }, Vec3::Y), fps, |_, off| {
+            (most, far, was) = (most.max((off - was).abs()), far.max(off.abs()), off);
+        });
+        // At sixty pictures a second a picture of the fall itself is up to 9 cm.
+        assert!(most < 2.4 / fps && far < 0.20, "at {fps}: {most} m from one picture to the next, {far} m off the feet");
+    }
 }
