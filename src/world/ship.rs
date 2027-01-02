@@ -891,7 +891,7 @@ fn fly(
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui, mut blows): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>, MessageWriter<Blow>),
     area: Res<CurrentArea>,
-    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
+    (mut grown, trees, mut rammed, lie): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>, Query<&ColliderAabb, With<felling::Broken>>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -951,6 +951,7 @@ fn fly(
             let mut in_wood = timber::in_it(&ship.craft, &wood);
             // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
             let mut blow: Option<Blow> = None;
+            let mut over = false;
             for (place, wide, feeler) in BODY {
                 let to = ship.craft.pos + turn * place - core;
                 let far = to.length() + wide;
@@ -962,6 +963,14 @@ fn fly(
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
                         if timber::is_wood(hit.point1, &wood) {
                             in_wood = true;
+                        }
+                        if let Ok(stump) = lie.get(hit.entity) {
+                            in_wood = true;
+                            // Once a tick, however many of her parts are at it.
+                            over = over || timber::gets_over(&mut ship.craft, stump.max.y, dt);
+                            if over || ship.gives {
+                                continue;
+                            }
                         }
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
                         let into = -(turn.inverse() * hit.normal1);
