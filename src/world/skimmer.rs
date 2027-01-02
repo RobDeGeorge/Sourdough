@@ -401,6 +401,9 @@ fn board(
             let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
+            } else if swims && far >= STRIDE && her.comes.is_some_and(|since| since > PATIENCE) {
+                // A pile or a rock between: nobody is lifted over that on to her.
+                her.comes = None;
             } else if asks && her.comes.is_none() || her.comes.is_some_and(|since| far < NEAR * 0.5 || since > PATIENCE) {
                 (her.ridden, her.leaving, her.down, her.comes) = (true, false, false, None);
                 (her.on, her.feet) = (if slowly && far < STRIDE { 0.0 } else { 1.0 }, motion.feet());
@@ -827,7 +830,6 @@ mod tests {
         assert!(most > 0.4 && low.abs() < 0.01, "{most} {low}");
     }
 
-    /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
     /// Whoever got off over deep water never got on again: she hung too high over them, and they were let off out of reach (2 January).
     #[test]
     fn a_swimmer_gets_on_again_from_both_sides_and_in_waves() {
@@ -841,6 +843,7 @@ mod tests {
         }
     }
 
+    /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
     #[test]
     fn one_goes_round_her() {
         for feet in [Vec3::new(0.1, 0.0, -3.4), Vec3::new(-0.2, 0.0, 3.6), Vec3::new(1.0, 0.0, -2.6), Vec3::new(-2.2, 0.0, 1.9), Vec3::new(2.4, 0.0, 0.2)] {
