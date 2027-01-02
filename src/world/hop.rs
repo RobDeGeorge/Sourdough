@@ -141,7 +141,7 @@ impl Plugin for HopPlugin {
                     .in_set(crate::state::Playing)
                     .run_if(resource_exists::<Kit>.and_then(matters)),
             )
-            .add_systems(Update, draws_shut.in_set(crate::state::Playing).run_if(resource_exists::<Kit>));
+            .add_systems(Update, draws_shut.after(super::in_hand::Shows).in_set(crate::state::Playing).run_if(resource_exists::<Kit>));
     }
 }
 
@@ -207,14 +207,20 @@ fn set_up(
     commands.insert_resource(Kit { parts, round: meshes.add(Sphere::new(1.0)) });
 }
 
-/// The pouch is there twice: open, with the glass in it, and drawn shut as soon as the hand has taken that out.
+/// The pouch is there twice: open, with the glass in it, and drawn shut as soon as the hand has taken that out, and until one
+/// that was thrown and comes back is there again.
 #[derive(Component)]
 struct Mouth {
     shut: bool,
 }
 
-fn draws_shut(glass: Query<&Carried, With<Glass>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
-    let out = glass.iter().any(|g| g.place == Place::Hand && g.draw.ready());
+fn draws_shut(mut glass: Query<(&Carried, &mut Visibility), (With<Glass>, Without<Mouth>)>, flying: Query<(), With<Flies>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
+    let thrown = !flying.is_empty();
+    let out = thrown || glass.iter().any(|(g, _)| g.place == Place::Hand && g.draw.ready());
+    // It is in the air and not in the pouch as well.
+    for (_, mut seen) in glass.iter_mut().filter(|(g, _)| thrown && g.place == Place::Belt) {
+        seen.set_if_neq(Visibility::Hidden);
+    }
     for (mouth, mut seen) in &mut mouths {
         seen.set_if_neq(if mouth.shut == out { Visibility::Inherited } else { Visibility::Hidden });
     }

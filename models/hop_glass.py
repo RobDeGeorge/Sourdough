@@ -60,7 +60,7 @@ tube(wind, 0.0022 * np.sin((w - 0.45) / (np.pi - 0.9) * np.pi) ** 0.5 + 1e-5, "H
 tube(wind * [-1, 1, -1], 0.0022 * np.sin((w - 0.45) / (np.pi - 0.9) * np.pi) ** 0.5 + 1e-5, "Hop_Glass_Swirl", "Hop_Glow", 8, False)
 
 # The pouch it lives in on the hip: soft leather gathered at the neck by a cord, and a loop for the belt on the side of the body (-x).
-# Two of them: open, with the glass in it, and drawn shut while the glass is out (the owner's note 186: one looked through it to the ground).
+# Two of them: open, with the glass seen in it, and drawn shut while that is out (the owner's note 186: one looked through it to the ground).
 ROWS = np.array([[-0.056, 0.004], [-0.055, 0.018], [-0.050, 0.032], [-0.040, 0.043], [-0.022, 0.049], [0.000, 0.0495], [0.020, 0.046], [0.034, 0.039], [0.042, 0.033], [0.048, 0.034], [0.056, 0.040], [0.062, 0.044]])
 SHUT = np.array([[-0.056, 0.004], [-0.055, 0.018], [-0.050, 0.031], [-0.040, 0.041], [-0.024, 0.046], [-0.004, 0.045], [0.014, 0.037], [0.027, 0.024], [0.035, 0.012], [0.041, 0.0085], [0.049, 0.015], [0.055, 0.021]])
 THICK = 0.0022
@@ -103,7 +103,7 @@ def pouch(name, rows, neck, cord, gathers):
         k = np.linspace(0, 1, 14)
         tube(np.stack([neck - 0.0015 + (0.0505 - neck) * np.sin(k * 1.9), cord - long * k, s * (0.004 + 0.010 * k) - 0.004], 1), 0.0017 + 0.0016 * np.exp(-((k - 0.9) / 0.06) ** 2), name, "Hop_Cord", 7, False)
     k = np.linspace(0, 2 * np.pi, 30, endpoint=False)
-    loop = np.stack([(-0.046 if gathers == 0 else -0.042) + 0.007 * np.cos(k), (0.040 if gathers == 0 else 0.016) + 0.030 * np.sin(k), 0 * k], 1)
+    loop = np.stack([(-0.0525 if gathers == 0 else -0.0515) + 0.007 * np.cos(k), (0.040 if gathers == 0 else 0.016) + 0.030 * np.sin(k), 0 * k], 1)
     for z in (-0.010, -0.005, 0.0, 0.005, 0.010):
         tube(loop + [0, 0, z], 0.0027, name, "Hop_Leather", 6)
 
