@@ -1161,7 +1161,8 @@ impl Lives {
         // rattles (note 185). For that moment the foot is a little short of the ground.
         let short = short.into_iter().fold(0.0, f32::max).min(gives);
         self.sinks = if short > self.sinks {
-            self.sinks + (short - self.sinks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.02).exp())
+            // But never by more than one sees: going up a slope every step asks for it, and the foot would be off the ground all the way.
+            (self.sinks + (short - self.sinks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.02).exp())).max(short - 0.012)
         } else {
             short.max(self.sinks * (-9.0 * dt).exp())
         };
