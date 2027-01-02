@@ -34,6 +34,19 @@ pub(super) fn cloth_of(piece: &str) -> Option<(&'static str, f32)> {
     CLOTHS.iter().find(|c| c.0 == piece).map(|c| (c.1, c.2))
 }
 
+/// What a piece is made of, by its number in cloth.wesl, and how many metres its picture is wide on it.
+pub(super) fn stuff_of(piece: &str) -> Option<[f32; 2]> {
+    let (picture, _) = cloth_of(piece)?;
+    Some(match picture {
+        "waistcoat" => [1.0, 1.45],
+        "shirt" => [2.0, 1.30],
+        "work_trousers" => [3.0, 1.37],
+        "laced_boots" | "sea_boots" => [4.0, 0.63],
+        "oilskin_jacket" | "oilskin_trousers" => [5.0, 1.35],
+        _ => [6.0, 1.28],
+    })
+}
+
 /// A picture as it comes from its file, until it has come, and as the card has it. Where that lies is known before it is there.
 struct Cloth {
     file: Option<Handle<Image>>,
