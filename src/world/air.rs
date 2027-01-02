@@ -100,8 +100,11 @@ pub fn spared_shadows(on: bool) -> u32 {
     if on { FLOOR | SHARE << 16 } else { 0 }
 }
 
-/// Which screens stand in a window's light where there is still much of it, four bits to a window. Further off than that their
-/// shadow is no darker than the night round it.
+/// Further from the glass than this nobody is asked about, in metres: the window's light is thin there, and so is a shadow in it.
+/// A table and whoever sat at it, 18 m before the house, cost a millisecond of every night picture by the fire.
+const SCREENS_TO: f32 = 6.0;
+
+/// Which screens stand close before which window, in its light: four bits to a window.
 fn screened(windows: &[Vec4], faces: &[Vec4], screens: &[Vec4; 4], tall: Vec4) -> u32 {
     let mut all = 0;
     for (i, (w, face)) in windows.iter().zip(faces).enumerate() {
@@ -111,7 +114,7 @@ fn screened(windows: &[Vec4], faces: &[Vec4], screens: &[Vec4; 4], tall: Vec4) -
             let beside = to.perp_dot(out).abs();
             // The beam is as wide as the window there, and as much wider as it has come from `ROOM_DEEP` behind it.
             let wide = w.w * (1.0 + ahead.max(0.0) / ROOM_DEEP) + s.w;
-            if face.w > 0.0 && ahead > -s.w && beside < wide && face.w > 20.0 * FAINT * to.length_squared() {
+            if face.w > 0.0 && ahead > -s.w && ahead < SCREENS_TO && beside < wide {
                 all |= 1 << (i * 4 + k);
             }
         }
@@ -338,7 +341,7 @@ mod tests {
         let asked = |x: f32, z: f32| screened(&windows, &faces, &[Vec4::ZERO, Vec4::new(x, 1.5, z, 0.25), Vec4::ZERO, Vec4::ZERO], Vec4::new(0.0, 0.8, 0.0, 0.0));
         assert_eq!(asked(0.2, 1.5), 0b0010);
         assert_eq!(asked(30.0, 1.5), 0b0010_0000);
-        assert_eq!((asked(0.0, -2.0), asked(4.0, 1.0), asked(0.0, 40.0)), (0, 0, 0), "behind it, beside the beam, far off");
+        assert_eq!((asked(0.0, -2.0), asked(4.0, 1.0), asked(0.0, 18.0)), (0, 0, 0), "behind it, beside the beam, far off");
         let dark = [Vec4::new(0.0, 0.6, 1.0, 0.0); 2];
         assert_eq!(screened(&windows, &dark, &[Vec4::new(0.0, 1.5, 1.0, 0.25); 4], Vec4::ONE), 0, "nobody is at home");
         assert_eq!((spared_shadows(false), spared_shadows(true) & 0xFFFF, spared_shadows(true) >> 16), (0, 50, 500));
