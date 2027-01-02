@@ -429,6 +429,8 @@ pub struct Lives {
     slopes: f32,
     /// How fast one goes over the ground; in a slide, over a while.
     glides: Vec3,
+    /// How fast that turns, in radians a second: in a tight curve what lies ahead lies a hand's breadth further in.
+    curves: f32,
     /// In the air a picture ago.
     flew: bool,
     /// In the air: which jump, from where, and for how long.
@@ -487,7 +489,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), flew: false, glides: Vec3::ZERO, slopes: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), flew: false, glides: Vec3::ZERO, curves: 0.0, slopes: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -584,6 +586,7 @@ impl Lives {
         // turned out of every curve.
         let real = m.vel.with_y(0.0);
         let mut steady = *m;
+        let went = self.glides;
         self.glides = if m.sliding && !self.fresh && self.at.distance(m.feet) < 2.5 && real.length() > 0.5 && self.glides.length() > 0.5 {
             let soon = |half: f32| 1.0 - (-std::f32::consts::LN_2 * dt / half).exp();
             let (was, is) = (self.glides.length(), real.length());
@@ -591,6 +594,12 @@ impl Lives {
         } else {
             real
         };
+        let bends = if m.sliding && dt > 1e-4 && went.length() > 0.5 && self.glides.length() > 0.5 {
+            (went.z * self.glides.x - went.x * self.glides.z).atan2(went.dot(self.glides)) / dt
+        } else {
+            0.0
+        };
+        self.curves += (bends.clamp(-3.0, 3.0) - self.curves) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.05).exp());
         steady.vel = self.glides.with_y(m.vel.y);
         let m = &steady;
         let flat = m.vel.with_y(0.0);
@@ -1086,7 +1095,7 @@ impl Lives {
             let high = if m.sliding && m.ground {
                 // In a slide no foot follows every hump and hollow by itself. It looks ahead and comes up in time for what is higher, as seen
                 // from the slope one goes along, and comes down again only slowly: so it goes over the hollows, and not through the humps.
-                let ahead = |secs: f32| ground(asks + goes * secs).0 - self.climbs.1 * secs;
+                let ahead = |secs: f32| ground(asks + Quat::from_rotation_y(self.curves * secs * 0.5) * goes * secs).0 - self.climbs.1 * secs;
                 ([0.05, 0.10, 0.16].map(ahead).into_iter().fold(under.0, f32::max) - self.base).clamp(-0.45, 0.45)
             } else if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
             let rate = if !m.sliding { 18.0 } else if high > foot.ground { 12.0 } else { 1.1 };
@@ -1300,7 +1309,7 @@ impl Lives {
                 0.0
             } else if m.ground {
                 let over = |secs: f32| {
-                    let (high, up) = ground(bend + m.vel.with_y(0.0) * secs);
+                    let (high, up) = ground(bend + Quat::from_rotation_y(self.curves * secs * 0.5) * m.vel.with_y(0.0) * secs);
                     if up == Vec3::ZERO { 0.0 } else { high - self.climbs.1 * secs + KNEE_OVER - bend.y }
                 };
                 [0.0, 0.05, 0.10, 0.16].map(over).into_iter().fold(0.0, f32::max).min(0.25)
