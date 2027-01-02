@@ -1,0 +1,221 @@
+//! How much of a figure's movement is faster than a body moves: what is over about six times a second in hips, trunk, head, knees and hands,
+//! beside the same of the man whose takes they are (notes 184 and 185). The game's clock goes 64 times a second and the pictures come as
+//! they come, so it is asked at 60, 144 and 240 pictures a second, fed as `body.rs` does it.
+
+use avian3d::prelude::*;
+use bevy::ecs::system::RunSystemOnce;
+
+use super::*;
+use crate::player::motion::tests::{TICK, block, world};
+use crate::player::motion::{Motion, Solids, advance, body_collider};
+
+/// Says all its numbers by failing: only for a look.
+const SAYS: bool = true;
+
+const PARTS: [(&str, usize); 8] = [("hips", HIPS), ("chest", CHEST), ("head", HEAD), ("knee l", LEGS[0][3]), ("knee r", LEGS[1][3]), ("hand l", ARMS[0][4]), ("hand r", ARMS[1][4]), ("foot l", LEGS[0][4])];
+
+/// What is left of a way when everything slower than about six times a second is taken out of it.
+fn quick(way: &[Vec3], fps: f32) -> Vec<Vec3> {
+    let half = (fps / 12.0).round().max(1.0) as isize;
+    let weights: Vec<f32> = (-half..=half).map(|k| 1.0 + (std::f32::consts::PI * k as f32 / (half + 1) as f32).cos()).collect();
+    let all: f32 = weights.iter().sum();
+    (half as usize..way.len().saturating_sub(half as usize))
+        .map(|i| way[i] - weights.iter().enumerate().map(|(k, w)| way[i + k - half as usize] * *w).sum::<Vec3>() / all)
+        .collect()
+}
+
+/// Millimetres, the middle and the worst hundredth.
+fn size(all: &[Vec3]) -> (f32, f32) {
+    let mut far: Vec<f32> = all.iter().map(|v| v.length() * 1000.0).collect();
+    far.sort_by(f32::total_cmp);
+    if far.is_empty() {
+        return (0.0, 0.0);
+    }
+    ((far.iter().map(|f| f * f).sum::<f32>() / far.len() as f32).sqrt(), far[(far.len() - 1) * 99 / 100])
+}
+
+/// How often something turns round by more than `least`.
+fn turns_round(all: impl Iterator<Item = f32>, least: f32) -> usize {
+    let (mut top, mut up, mut many) = (None::<f32>, None::<bool>, 0);
+    for x in all {
+        let far = *top.get_or_insert(x);
+        match up {
+            Some(true) if x < far - least => (up, top, many) = (Some(false), Some(x), many + 1),
+            Some(false) if x > far + least => (up, top, many) = (Some(true), Some(x), many + 1),
+            None if (x - far).abs() > least => (up, top) = (Some(x > far), Some(x)),
+            Some(true) => top = Some(far.max(x)),
+            Some(false) => top = Some(far.min(x)),
+            None => {}
+        }
+    }
+    many
+}
+
+/// Humps and hollows of a hand's height, half a metre to two metres across, as claude-5's meter for legs has them.
+fn rough() -> (Collider, Transform) {
+    let high = |x: f32, z: f32| 0.35 + 0.07 * (x * 3.1 + z * 1.3).sin() + 0.06 * (z * 4.3 - x * 1.9).sin() + 0.04 * (x * 7.7 + 1.0).sin() * (z * 6.1).cos();
+    let heights = (0..501).map(|i| (0..501).map(|k| high((i as f32 - 250.0) * 0.2, (k as f32 - 250.0) * 0.2)).collect()).collect::<Vec<Vec<f32>>>();
+    (Collider::heightfield(heights, Vec3::new(100.0, 1.0, 100.0)), Transform::default())
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Way {
+    Goes(f32),
+    Turns,
+    StartsAndStops,
+    Slides(f32),
+}
+
+/// What happened last, a sixth of a second ago at most.
+const AFTER: [&str; 4] = ["nothing", "another take", "a foot set down or let go", "both"];
+
+/// One way of going at so many pictures a second: where everything was, and what had happened.
+fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32)> {
+    let mut app = world(Some(if on_rough { rough() } else { block(Vec3::new(400.0, 1.0, 400.0), Vec3::NEG_Y * 0.5) }));
+    app.world_mut()
+        .run_system_once(move |query: MoveAndSlide| {
+            let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+            let solids = Solids { query: &query, shape: &shape, filter: &filter };
+            let space = &query.spatial_query;
+            let rest = crate::world::bones::tests::like();
+            let (dt, tick) = (1.0 / fps, TICK.as_secs_f32());
+            let mut lives = Lives::new(&rest);
+            lives.ease = 1.0;
+            let mut m = Motion::standing_at(Vec3::Y * if on_rough { 0.6 } else { 0.0 });
+            (0..60).for_each(|_| advance(&mut m, &solids, Vec3::ZERO, false, TICK));
+            let (mut was, mut left, mut yaw, mut t) = (m.feet(), 0.0f32, 0.0f32, 0.0f32);
+            let (mut out, mut take, mut held, mut since) = (vec![], 0, [false; 2], [1.0f32; 2]);
+            let secs = if matches!(way, Way::Slides(_)) { 3.0 } else { 5.5 };
+            for _ in 0..(secs * fps) as usize {
+                t += dt;
+                left += dt;
+                let (fast, sliding) = match way {
+                    Way::Goes(fast) => (fast, false),
+                    Way::Turns => (4.6, false),
+                    Way::StartsAndStops => (if t % 2.4 < 1.2 { 4.6 } else { 0.0 }, false),
+                    Way::Slides(_) => (if t < 1.2 { 8.4 } else { 10.4 - 3.4 * (t - 1.2) }, t >= 1.2),
+                };
+                yaw += dt * match way {
+                    Way::Turns => 2.2 * (t * 1.3).sin(),
+                    Way::Slides(turns) if sliding => turns,
+                    _ => 0.0,
+                };
+                while left >= tick {
+                    left -= tick;
+                    was = m.feet();
+                    advance(&mut m, &solids, facing(yaw) * Vec3::NEG_Z * fast, false, TICK);
+                }
+                let feet = was.lerp(m.feet(), left / tick);
+                let ground = |at: Vec3| {
+                    let from = at.with_y(feet.y + 0.55);
+                    match space.cast_ray(from, Dir3::NEG_Y, 1.30, true, &filter) {
+                        Some(hit) if hit.normal.y > 0.5 && hit.distance > 0.0 => (from.y - hit.distance, hit.normal),
+                        _ => (feet.y, Vec3::ZERO),
+                    }
+                };
+                let high = if sliding { 0.85 } else { 1.62 };
+                let moment = Moment { eye: feet + Vec3::Y * high, feet, yaw, pitch: 0.0, holds: [None; 2], vel: m.vel, ground: m.ground.is_some(), low: sliding, sliding, dt };
+                let pose = lives.step(&moment, &rest, None, &ground);
+                let (now, holds) = (lives.takes.rows[lives.now as usize].take.0, lives.feet.map(|f| f.held.is_some()));
+                // `since` starts anew with every jump to another place in the takes, `take` only with another recording.
+                since = [if now != take || lives.since <= dt { 0.0 } else { since[0] + dt }, if holds != held { 0.0 } else { since[1] + dt }];
+                (take, held) = (now, holds);
+                out.push((pose, (since[0] < 0.16) as usize + 2 * (since[1] < 0.16) as usize, t));
+            }
+            out
+        })
+        .unwrap()
+}
+
+/// The same of the man himself, by how fast he goes: less than 0.3, 2.6, 6, and more.
+fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
+    let rest = crate::world::bones::tests::like();
+    let takes = Takes::read(&rest);
+    let pose = |row: &Row| {
+        let whole = facing(row.yaw);
+        let own = row.turns.map(|q| whole * q);
+        let hips = Vec3::new(row.at.x, 0.0, row.at.y) + whole * row.hips;
+        let chest = hips + own[0] * (rest[SPINE] - rest[HIPS]) + own[1] * (rest[CHEST] - rest[SPINE]);
+        let head = chest + own[2] * (rest[NECK] - rest[CHEST]) + own[3] * (rest[HEAD] - rest[NECK]);
+        let knee = |l: usize| hips + own[0] * (rest[LEGS[l][1]] - rest[HIPS]) + own[THIGHS[l]] * (rest[LEGS[l][3]] - rest[LEGS[l][1]]);
+        let hand = |a: usize| chest + own[2] * (rest[ARMS[a][1]] - rest[CHEST]) + own[5 + 3 * a] * (rest[ARMS[a][3]] - rest[ARMS[a][1]]) + own[6 + 3 * a] * (rest[ARMS[a][4]] - rest[ARMS[a][3]]);
+        let foot = knee(0) + own[THIGHS[0] + 1] * (rest[LEGS[0][4]] - rest[LEGS[0][3]]);
+        [hips, chest, head, knee(0), knee(1), hand(0), hand(1), foot]
+    };
+    let mut all: [[Vec<Vec3>; 8]; 4] = Default::default();
+    let mut from = 0;
+    while from < takes.rows.len() {
+        let end = (from..takes.rows.len()).find(|i| takes.rows[*i].take != takes.rows[from].take).unwrap_or(takes.rows.len());
+        if end - from > 12 {
+            let places: Vec<[Vec3; 8]> = takes.rows[from..end].iter().map(pose).collect();
+            // Two pictures for each of his, as the game draws them.
+            let half = (FPS / 6.0).round() as usize;
+            for part in 0..8 {
+                let way: Vec<Vec3> = places.windows(2).flat_map(|p| [p[0][part], p[0][part].lerp(p[1][part], 0.5)]).collect();
+                for (i, q) in quick(&way, FPS * 2.0).into_iter().enumerate() {
+                    let fast = takes.fast(from + (half + i) / 2);
+                    all[if fast < 0.3 { 0 } else if fast < 2.6 { 1 } else if fast < 6.0 { 2 } else { 3 }][part].push(q);
+                }
+            }
+        }
+        from = end;
+    }
+    ["he stands", "he walks", "he runs", "he sprints"].into_iter().zip(all.map(|a| a.iter().map(|p| size(p)).collect())).collect()
+}
+
+#[test]
+fn nothing_in_a_figure_shakes() {
+    if !SAYS {
+        return;
+    }
+    let mut said: Vec<String> = his().into_iter().map(|(who, all)| format!("{who}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
+    for on_rough in [false, true] {
+        for way in [Way::Goes(0.0), Way::Goes(1.6), Way::Goes(4.6), Way::Goes(8.4), Way::Turns, Way::StartsAndStops] {
+            for fps in [60.0, 144.0, 240.0] {
+                let all = goes(on_rough, way, fps);
+                let half = (fps / 12.0).round() as usize;
+                let (mut parts, mut by) = (vec![], [(0, 0.0f32); 4]);
+                for (k, (name, bone)) in PARTS.into_iter().enumerate() {
+                    let places: Vec<Vec3> = all.iter().map(|p| p.0.at[bone]).collect();
+                    let q: Vec<(usize, Vec3)> = quick(&places, fps).into_iter().enumerate().map(|(i, q)| (i + half, q)).filter(|(i, _)| all[*i].2 > 1.0).collect();
+                    let s = size(&q.iter().map(|q| q.1).collect::<Vec<_>>());
+                    parts.push(format!("{name} {:.1}/{:.0}", s.0, s.1));
+                    // Hips and head, by what had just happened.
+                    if k == 0 || k == 2 {
+                        for (i, q) in q {
+                            by[all[i].1].0 += 1;
+                            by[all[i].1].1 += (q * 1000.0).length_squared();
+                        }
+                    }
+                }
+                let after: Vec<String> = by.iter().zip(AFTER).map(|((n, s), a)| format!("{a} {:.1} ({n})", (s / (*n).max(1) as f32).sqrt())).collect();
+                said.push(format!("{} {way:?} {fps}: {}; hips and head after {}", if on_rough { "rough" } else { "flat" }, parts.join(", "), after.join(", ")));
+            }
+        }
+    }
+    panic!("SHAKES mm over 6 a second, mean/worst hundredth || {}", said.join(" || "));
+}
+
+/// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second.
+#[test]
+fn no_knee_shakes_in_a_slide() {
+    let (mut wrong, mut said) = (vec![], vec![]);
+    for (on_rough, turns) in [(false, 0.0), (false, 1.2), (true, 0.0)] {
+        for fps in [60.0, 144.0, 240.0] {
+            let all = goes(on_rough, Way::Slides(turns), fps);
+            // Once one is down in it.
+            let slid: Vec<&Pose> = all.iter().filter(|p| p.2 > 1.7).map(|p| &p.0).collect();
+            let secs = slid.len() as f32 / fps;
+            for (leg, [_, thigh, _, shin, ..]) in LEGS.into_iter().enumerate() {
+                let many = (0..3).map(|k| turns_round(slid.iter().map(|p| (p.turn[HIPS].inverse() * (p.at[shin] - p.at[thigh]))[k]), 0.003)).max().unwrap() as f32 / secs;
+                let high = turns_round(slid.iter().map(|p| p.at[shin].y), 0.003) as f32 / secs;
+                let line = format!("{} turning {turns} at {fps}, leg {leg}: round {many:.1} times a second from the hips, {high:.1} in height", if on_rough { "rough" } else { "flat" });
+                if many > 2.0 || !on_rough && high > 2.0 {
+                    wrong.push(line.clone());
+                }
+                said.push(line);
+            }
+        }
+    }
+    assert!(wrong.is_empty() && !SAYS, "{} wrong: {wrong:?}; SLIDES {}", wrong.len(), said.join(" || "));
+}
