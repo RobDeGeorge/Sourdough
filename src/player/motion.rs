@@ -178,9 +178,11 @@ impl Motion {
 
 /// Whether the boughs hold this body just now. Whoever walks on the ground goes under them, and bumps no head where the ground rises
 /// towards one or the tree is small; who is in the air or stands on one has them. Who is in one already, as after a jump from right
-/// below it, goes on through: so nobody is ever held fast between two.
+/// below it, goes on through: so nobody is ever held fast between two. Close over the ground it counts for nothing that one is in the air
+/// for a moment: on the foot of a trunk, where nobody stands, a bough before the chest stopped whoever ran there for good.
 pub fn boughs_hold(space: &SpatialQuery, m: &Motion) -> bool {
     const INSIDE: f32 = 0.03;
+    const NEAR_GROUND: f32 = 0.5;
     let only = SpatialQueryFilter::from_mask(BOUGH);
     let long = if m.low { 2.0 * LOW_HALF } else { BODY_HEIGHT } - 2.0 * BODY_RADIUS;
     let on_one = || {
@@ -188,7 +190,8 @@ pub fn boughs_hold(space: &SpatialQuery, m: &Motion) -> bool {
         space.cast_shape(&Collider::sphere(BODY_RADIUS * 0.9), (m.feet() + Vec3::Y * (BODY_RADIUS + 0.05)).real(), Quat::IDENTITY, Dir3::NEG_Y, &how, &only).is_some()
     };
     let in_one = || !space.shape_intersections(&Collider::capsule(BODY_RADIUS - INSIDE, long), m.pos.real(), Quat::IDENTITY, &only).is_empty();
-    (m.ground.is_none() || on_one()) && !in_one()
+    let high_up = || space.cast_ray((m.feet() - Vec3::Y * 0.02).real(), Dir3::NEG_Y, NEAR_GROUND.real(), true, &SpatialQueryFilter::from_mask(LayerMask::DEFAULT)).is_none();
+    (if m.ground.is_none() { high_up() } else { on_one() }) && !in_one()
 }
 
 /// The solid world as seen by one body.
@@ -787,6 +790,8 @@ pub(crate) mod tests {
         assert!(!asks(Vec3::ZERO, Some(Vec3::Y)) && !asks(Vec3::Y * 0.4, None), "in it, and jumping through it");
         assert!(asks(Vec3::Y * 2.5, None), "falling on to it");
         assert!(asks(Vec3::Y * 1.72, Some(Vec3::Y)), "standing on it");
+        assert!(!asks(Vec3::new(-0.5, 0.15, 0.0), None), "off the ground by a hand, on the foot of a trunk");
+        assert!(asks(Vec3::new(-0.5, 0.8, 0.0), None), "and in a jump");
     }
 
     #[test]
