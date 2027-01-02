@@ -209,13 +209,18 @@ impl OnBody {
 
     /// It hangs there for all to see.
     pub fn shows(&self, name: &str) -> bool {
-        self.drawn.is_some() && !self.packed && self.out.contains(&name)
+        self.drawn.is_some() && !self.packed && (self.out.contains(&name) || in_a_pouch(name))
     }
 
     /// The hand is on its way to it, and it hangs there to be seen.
     pub fn waits(&self, name: &str) -> bool {
-        self.shows(name) && self.from_bag != Some(name)
+        self.shows(name) && (self.from_bag != Some(name) || in_a_pouch(name))
     }
+}
+
+/// It takes no place on the back, and is seen in its open pouch.
+fn in_a_pouch(name: &str) -> bool {
+    holds::of(name).is_some_and(|it| it.pouch)
 }
 
 pub struct HolsterPlugin;

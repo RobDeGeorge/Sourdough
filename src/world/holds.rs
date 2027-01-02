@@ -112,7 +112,7 @@ pub struct Held {
     pub away: f32,
     pub up: f32,
     pub reach: f32,
-    /// It is in a pouch there, and not seen.
+    /// It is in a pouch there, and seen only from above.
     #[serde(default)]
     pub pouch: bool,
     pub grip: Option<Grip>,
