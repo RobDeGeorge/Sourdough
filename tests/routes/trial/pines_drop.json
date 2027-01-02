@@ -1,0 +1,1032 @@
+{
+"area": "island_cove",
+"legs": [
+{
+"name": "ready",
+"from": [
+-111.5,
+9.41,
+8
+],
+"to": [
+-111.5,
+8
+],
+"expect": "reach",
+"fly": [
+{
+"seconds": 9.0,
+"ready": true
+}
+]
+},
+{
+"name": "drop 0 0.7 0 ground 7.53",
+"from": [
+-109.6,
+18.53,
+29.0
+],
+"to": [
+-109.6,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 45 ground 7.65",
+"from": [
+-109.81,
+18.65,
+29.49
+],
+"to": [
+-109.81,
+29.49
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 90 ground 7.75",
+"from": [
+-110.3,
+18.75,
+29.7
+],
+"to": [
+-110.3,
+29.7
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 135 ground 7.82",
+"from": [
+-110.79,
+18.82,
+29.49
+],
+"to": [
+-110.79,
+29.49
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 180 ground 7.81",
+"from": [
+-111.0,
+18.81,
+29.0
+],
+"to": [
+-111.0,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 225 ground 7.81",
+"from": [
+-110.79,
+18.81,
+28.51
+],
+"to": [
+-110.79,
+28.51
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 270 ground 7.72",
+"from": [
+-110.3,
+18.72,
+28.3
+],
+"to": [
+-110.3,
+28.3
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 0.7 315 ground 7.60",
+"from": [
+-109.81,
+18.6,
+28.51
+],
+"to": [
+-109.81,
+28.51
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 0 ground 7.42",
+"from": [
+-108.9,
+18.42,
+29.0
+],
+"to": [
+-108.9,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 45 ground 7.51",
+"from": [
+-109.31,
+18.51,
+29.99
+],
+"to": [
+-109.31,
+29.99
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 90 ground 7.65",
+"from": [
+-110.3,
+18.65,
+30.4
+],
+"to": [
+-110.3,
+30.4
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 135 ground 7.80",
+"from": [
+-111.29,
+18.8,
+29.99
+],
+"to": [
+-111.29,
+29.99
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 180 ground 7.87",
+"from": [
+-111.7,
+18.87,
+29.0
+],
+"to": [
+-111.7,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 225 ground 7.87",
+"from": [
+-111.29,
+18.87,
+28.01
+],
+"to": [
+-111.29,
+28.01
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 270 ground 7.72",
+"from": [
+-110.3,
+18.72,
+27.6
+],
+"to": [
+-110.3,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 1.4 315 ground 7.56",
+"from": [
+-109.31,
+18.56,
+28.01
+],
+"to": [
+-109.31,
+28.01
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 0 ground 7.32",
+"from": [
+-108.2,
+18.32,
+29.0
+],
+"to": [
+-108.2,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 45 ground 7.32",
+"from": [
+-108.82,
+18.32,
+30.48
+],
+"to": [
+-108.82,
+30.48
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 90 ground 7.51",
+"from": [
+-110.3,
+18.51,
+31.1
+],
+"to": [
+-110.3,
+31.1
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 135 ground 7.74",
+"from": [
+-111.78,
+18.74,
+30.48
+],
+"to": [
+-111.78,
+30.48
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 180 ground 7.92",
+"from": [
+-112.4,
+18.92,
+29.0
+],
+"to": [
+-112.4,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 225 ground 7.94",
+"from": [
+-111.78,
+18.94,
+27.52
+],
+"to": [
+-111.78,
+27.52
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 270 ground 7.72",
+"from": [
+-110.3,
+18.72,
+26.9
+],
+"to": [
+-110.3,
+26.9
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 0 2.1 315 ground 7.52",
+"from": [
+-108.82,
+18.52,
+27.52
+],
+"to": [
+-108.82,
+27.52
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 0 ground 7.40",
+"from": [
+-107.3,
+18.4,
+27.6
+],
+"to": [
+-107.3,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 45 ground 7.36",
+"from": [
+-107.51,
+18.36,
+28.09
+],
+"to": [
+-107.51,
+28.09
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 90 ground 7.36",
+"from": [
+-108.0,
+18.36,
+28.3
+],
+"to": [
+-108.0,
+28.3
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 135 ground 7.44",
+"from": [
+-108.49,
+18.44,
+28.09
+],
+"to": [
+-108.49,
+28.09
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 180 ground 7.48",
+"from": [
+-108.7,
+18.48,
+27.6
+],
+"to": [
+-108.7,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 225 ground 7.53",
+"from": [
+-108.49,
+18.53,
+27.11
+],
+"to": [
+-108.49,
+27.11
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 270 ground 7.50",
+"from": [
+-108.0,
+18.5,
+26.9
+],
+"to": [
+-108.0,
+26.9
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 0.7 315 ground 7.43",
+"from": [
+-107.51,
+18.43,
+27.11
+],
+"to": [
+-107.51,
+27.11
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 0 ground 7.31",
+"from": [
+-106.6,
+18.31,
+27.6
+],
+"to": [
+-106.6,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 45 ground 7.27",
+"from": [
+-107.01,
+18.27,
+28.59
+],
+"to": [
+-107.01,
+28.59
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 90 ground 7.32",
+"from": [
+-108.0,
+18.32,
+29.0
+],
+"to": [
+-108.0,
+29.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 135 ground 7.43",
+"from": [
+-108.99,
+18.43,
+28.59
+],
+"to": [
+-108.99,
+28.59
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 180 ground 7.57",
+"from": [
+-109.4,
+18.57,
+27.6
+],
+"to": [
+-109.4,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 225 ground 7.61",
+"from": [
+-108.99,
+18.61,
+26.61
+],
+"to": [
+-108.99,
+26.61
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 270 ground 7.58",
+"from": [
+-108.0,
+18.58,
+26.2
+],
+"to": [
+-108.0,
+26.2
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 1.4 315 ground 7.42",
+"from": [
+-107.01,
+18.42,
+26.61
+],
+"to": [
+-107.01,
+26.61
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 0 ground 7.26",
+"from": [
+-105.9,
+18.26,
+27.6
+],
+"to": [
+-105.9,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 45 ground 7.18",
+"from": [
+-106.52,
+18.18,
+29.08
+],
+"to": [
+-106.52,
+29.08
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 90 ground 7.28",
+"from": [
+-108.0,
+18.28,
+29.7
+],
+"to": [
+-108.0,
+29.7
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 135 ground 7.53",
+"from": [
+-109.48,
+18.53,
+29.08
+],
+"to": [
+-109.48,
+29.08
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 180 ground 7.63",
+"from": [
+-110.1,
+18.63,
+27.6
+],
+"to": [
+-110.1,
+27.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 225 ground 7.70",
+"from": [
+-109.48,
+18.7,
+26.12
+],
+"to": [
+-109.48,
+26.12
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 270 ground 7.64",
+"from": [
+-108.0,
+18.64,
+25.5
+],
+"to": [
+-108.0,
+25.5
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 1 2.1 315 ground 7.47",
+"from": [
+-106.52,
+18.47,
+26.12
+],
+"to": [
+-106.52,
+26.12
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 0 ground 7.74",
+"from": [
+-110.1,
+18.74,
+26.0
+],
+"to": [
+-110.1,
+26.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 45 ground 7.76",
+"from": [
+-110.31,
+18.76,
+26.49
+],
+"to": [
+-110.31,
+26.49
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 90 ground 7.82",
+"from": [
+-110.8,
+18.82,
+26.7
+],
+"to": [
+-110.8,
+26.7
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 135 ground 7.90",
+"from": [
+-111.29,
+18.9,
+26.49
+],
+"to": [
+-111.29,
+26.49
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 180 ground 7.90",
+"from": [
+-111.5,
+18.9,
+26.0
+],
+"to": [
+-111.5,
+26.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 225 ground 7.92",
+"from": [
+-111.29,
+18.92,
+25.51
+],
+"to": [
+-111.29,
+25.51
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 270 ground 7.86",
+"from": [
+-110.8,
+18.86,
+25.3
+],
+"to": [
+-110.8,
+25.3
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 0.7 315 ground 7.82",
+"from": [
+-110.31,
+18.82,
+25.51
+],
+"to": [
+-110.31,
+25.51
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 0 ground 7.70",
+"from": [
+-109.4,
+18.7,
+26.0
+],
+"to": [
+-109.4,
+26.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 45 ground 7.67",
+"from": [
+-109.81,
+18.67,
+26.99
+],
+"to": [
+-109.81,
+26.99
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 90 ground 7.81",
+"from": [
+-110.8,
+18.81,
+27.4
+],
+"to": [
+-110.8,
+27.4
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 135 ground 7.93",
+"from": [
+-111.79,
+18.93,
+26.99
+],
+"to": [
+-111.79,
+26.99
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 180 ground 7.97",
+"from": [
+-112.2,
+18.97,
+26.0
+],
+"to": [
+-112.2,
+26.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 225 ground 7.99",
+"from": [
+-111.79,
+18.99,
+25.01
+],
+"to": [
+-111.79,
+25.01
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 270 ground 7.94",
+"from": [
+-110.8,
+18.94,
+24.6
+],
+"to": [
+-110.8,
+24.6
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 1.4 315 ground 7.82",
+"from": [
+-109.81,
+18.82,
+25.01
+],
+"to": [
+-109.81,
+25.01
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 0 ground 7.61",
+"from": [
+-108.7,
+18.61,
+26.0
+],
+"to": [
+-108.7,
+26.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 45 ground 7.57",
+"from": [
+-109.32,
+18.57,
+27.48
+],
+"to": [
+-109.32,
+27.48
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 90 ground 7.81",
+"from": [
+-110.8,
+18.81,
+28.1
+],
+"to": [
+-110.8,
+28.1
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 135 ground 8.00",
+"from": [
+-112.28,
+19.0,
+27.48
+],
+"to": [
+-112.28,
+27.48
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 180 ground 8.10",
+"from": [
+-112.9,
+19.1,
+26.0
+],
+"to": [
+-112.9,
+26.0
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 225 ground 8.07",
+"from": [
+-112.28,
+19.07,
+24.52
+],
+"to": [
+-112.28,
+24.52
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 270 ground 7.98",
+"from": [
+-110.8,
+18.98,
+23.9
+],
+"to": [
+-110.8,
+23.9
+],
+"afloat": true,
+"expect": "reach"
+},
+{
+"name": "drop 2 2.1 315 ground 7.82",
+"from": [
+-109.32,
+18.82,
+24.52
+],
+"to": [
+-109.32,
+24.52
+],
+"afloat": true,
+"expect": "reach"
+}
+]
+}

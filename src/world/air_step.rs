@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 
-use super::body::{Ends, Stands};
+use super::body::{BAND, Ends, Shown, Stands, worn_on};
 use super::in_hand::paint;
 use super::lights::{OTHERS, OWN_EYE};
 use super::painted::{Kind, Painted};
@@ -56,10 +56,11 @@ const RING: (f32, f32, f32) = (0.42, 6.0, 0.25);
 const DAY: (f32, f32) = (5000.0, 1500.0);
 /// It fades by half in so many seconds: a breath, not a flash.
 const HALVES: f32 = 0.085;
-/// The band: how far up from the wrist, how wide round the arm and how broad, in metres. It goes round the cuff, which is 10 to 10.7 cm
-/// across in all three jumpers: with 9.4 and then 7 cm it sat inside the sleeve, and nobody ever saw it (2 January).
-const UP_THE_ARM: f32 = 0.014;
-const ROUND: f32 = 0.060;
+/// The band as it is made, in metres: how wide round the arm, how thick its metal, how much wider than what it sits on, and how broad.
+/// How wide it is then the sleeve says (`body::cuff`).
+const ROUND: f32 = 0.045;
+const THICK: f32 = 0.003;
+const LOOSELY: f32 = 0.002;
 const BROAD: f32 = 0.016;
 
 /// A pane here, with its face that way, for this foot.
@@ -165,8 +166,12 @@ fn set_up(
         .spawn(((InArea, Layer::People), Name::new("Air_Step_Band"), Band, Transform::default(), Visibility::Hidden))
         .with_children(|band| {
             // Along z, as it is drawn out of its ring.
-            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.0035, ROUND), BROAD))), MeshMaterial3d(metal)));
-            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.008))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - THICK, ROUND), BROAD))), MeshMaterial3d(metal.clone())));
+            // A small lens in a mount of the same metal: it stands out of it by a millimetre.
+            let out = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+            band.spawn((Mesh3d(meshes.add(Cylinder::new(0.0062, 0.0036))), MeshMaterial3d(metal), Transform::from_xyz(-ROUND, 0.0, 0.0).with_rotation(out)));
+            let lens = Transform::from_xyz(-ROUND - 0.0018, 0.0, 0.0).with_scale(Vec3::new(0.3, 1.0, 1.0));
+            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.004))), MeshMaterial3d(light), lens, NotShadowCaster));
         });
 }
 
@@ -364,7 +369,7 @@ fn rings(
 }
 
 fn wear(
-    (ends, switches): (Res<Ends>, Res<Switches>),
+    (ends, body, switches): (Res<Ends>, Res<Shown>, Res<Switches>),
     moves: Single<&Moves, With<Player>>,
     band: Single<(&mut Transform, &mut Visibility), With<Band>>,
     mut ready: Single<&mut Ready>,
@@ -374,10 +379,11 @@ fn wear(
     let wrist = ends.0.and_then(|ends| ends.wrist).filter(|_| switches.on("air_step"));
     shown.set_if_neq(if wrist.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some((elbow, wrist, turn)) = wrist else { return };
-    let up = (elbow - wrist).normalize_or(Vec3::Y);
-    // Its z runs up the arm, and its light is on the back of the hand: out to the left where the arm hangs.
-    let out = (turn * Vec3::NEG_X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
-    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up)));
+    // Close round whatever sleeve there is. Its light is on the side away from the body, over the back of the hand.
+    let on = worn_on(elbow, wrist, turn);
+    let (middle, half) = body.cuff.unwrap_or((Vec2::ZERO, Vec2::splat(0.042)));
+    let wide = (half + LOOSELY) / (ROUND - THICK);
+    *at = Transform { translation: wrist + on * middle.extend(BAND), rotation: on, scale: wide.extend(1.0) };
     let is = moves.second().is_none();
     if ready.1 != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
         ready.1 = Some(is);
