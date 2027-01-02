@@ -1535,3 +1535,7 @@ mod tests {
         println!("{} rows, {:.3} ms a search ({sum})", lives.takes.rows.len(), began.elapsed().as_secs_f32() * 1000.0 / n as f32);
     }
 }
+
+#[cfg(test)]
+#[path = "legs.rs"]
+mod legs;
