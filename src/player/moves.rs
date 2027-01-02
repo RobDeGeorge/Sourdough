@@ -122,7 +122,7 @@ impl Default for MovesRecipe {
             slide_most: 17.0,
             slide_eases: 2.0,
             slide_steer: 1.5,
-            slide_lively: 1.35,
+            slide_lively: 1.0,
             low: 0.5,
             reach: 1.95,
             vault: 1.3,
