@@ -23,6 +23,8 @@ const DROP: f32 = 1.0;
 const FALLS: f32 = 47.0;
 /// So far below the feet ground is still looked for.
 pub const DEEP: f32 = 3.0;
+/// So near to where an edge was found nobody begins to slip again.
+const SHY: f32 = 0.5;
 /// Nobody slips off so near to where they have climbed up.
 const SPARED: f32 = 1.5;
 
@@ -44,6 +46,9 @@ pub struct Slips {
     climbed: Option<Vec3>,
     /// Seconds since it was last steep enough.
     eased: f32,
+    /// Where the feet were a tick ago, and where there was an edge ahead.
+    last: Option<Vec3>,
+    edge: Option<Vec3>,
 }
 
 /// Whether there is an edge ahead: how far the ground at each of the spots lies below the ground under the body, if there is any. Not below
@@ -90,7 +95,11 @@ impl Slips {
     /// middle of the body and whether nobody built it, and is asked only where the other is steep: on a step or a ledge the body leans on an
     /// edge, and the ground itself is level. `goes_on`: whether there is ground that way. It slips from the first of the two angles and holds again below the second. What speed over
     /// the ground that gives.
-    pub fn step(&mut self, feet: Vec3, up: Option<Vec3>, wants: bool, (from, holds): (f32, f32), under: impl FnOnce() -> Option<(Vec3, bool)>, goes_on: impl FnOnce(Vec3) -> bool, secs: f32) -> Vec3 {
+    pub fn step(&mut self, feet: Vec3, up: Option<Vec3>, wants: bool, (from, holds): (f32, f32), under: impl FnOnce() -> Option<(Vec3, bool)>, goes_on: impl Fn(Vec3) -> bool, secs: f32) -> Vec3 {
+        let moved = self.last.replace(feet).map_or(Vec3::ZERO, |last| (feet - last).with_y(0.0));
+        if self.edge.is_some_and(|at| at.distance(feet) > SHY) {
+            self.edge = None;
+        }
         if self.climbed.is_some_and(|at| at.distance(feet) > SPARED) {
             self.climbed = None;
         }
@@ -104,7 +113,12 @@ impl Slips {
         let down = |up: Vec3| (Vec3::NEG_Y + up * up.y).normalize_or_zero();
         let lies = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0);
         let way = lies.map(down).or(self.now.map(|n| n.way));
-        let edge = way.is_some_and(|way| !goes_on(way));
+        // Where the rock makes a crease one goes along that, and not the way the rock under the foot falls: so both ways are asked.
+        let goes = Some(moved).filter(|m| self.now.is_some() && (0.05..5.0).contains(&(m.length() / secs))).map(Vec3::normalize);
+        if self.edge.is_none() && [way, goes].into_iter().flatten().any(|way| !goes_on(way)) {
+            self.edge = Some(feet);
+        }
+        let edge = self.edge.is_some();
         let Some(up) = lies.filter(|_| !edge) else {
             self.still = 0.0;
             self.eased += secs;
@@ -195,6 +209,7 @@ mod tests {
         let up = |degrees: f32| Vec3::new(-degrees.to_radians().sin(), degrees.to_radians().cos(), 0.0);
         let mut slips = Slips::default();
         let mut goes = |degrees: f32, lies: f32, angles: (f32, f32), ticks: usize, edge: bool| {
+            slips.edge = None;
             for _ in 0..ticks {
                 slips.step(Vec3::ZERO, Some(up(degrees)), false, angles, || Some((up(lies), true)), |_| !edge, 1.0 / 64.0);
             }
@@ -221,6 +236,24 @@ mod tests {
         assert!(!ahead(|x| x * 1.0), "45 degrees all the way: one slips, and can stand");
         // The rock at -21.45, 4.08 as it was measured: 49 to 58 degrees in uneven pieces, and nearly 4 m down (2 January).
         assert!(breaks_off([0.22, 0.51, 0.83, 1.23, 1.55, 1.95].map(Some)), "rock that gets steeper bit by bit");
+    }
+
+    /// The crease at -21.5, 4.08 (2 January): the rock under the foot falls towards -Z, the other side of the crease is in the way, and so
+    /// one slips towards +X, where it breaks off.
+    #[test]
+    fn in_a_crease_the_edge_is_looked_for_where_one_goes() {
+        let (up, mut slips, mut feet) = (Vec3::new(0.0, 0.7, -0.7).normalize(), Slips::default(), Vec3::ZERO);
+        let secs = 1.0 / 64.0;
+        for _ in 0..64 * 20 {
+            let goes = slips.step(feet, Some(up), false, ANGLES, || Some((up, true)), |way| way.x < 0.5 || feet.x < 1.0, secs);
+            feet.x += goes.length() * secs;
+        }
+        assert!((0.9..1.3).contains(&feet.x), "{feet}");
+        assert!(slips.now().is_none());
+        // Whoever walks on is free of it.
+        feet.x += 2.0;
+        (0..64 * 2).for_each(|_| _ = slips.step(feet, Some(up), false, ANGLES, || Some((up, true)), |_| true, secs));
+        assert!(slips.now().is_some());
     }
 
     #[test]
