@@ -1,0 +1,42 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_BLIND": "1",
+  "MINDTIDE_PATIENCE": "1500"
+ },
+ "views": [
+  {
+   "name": "zip-behinda",
+   "route": "tests/routes/trial/zip_behind.json"
+  },
+  {
+   "name": "zip-behindb",
+   "route": "tests/routes/trial/zip_behind.json"
+  },
+  {
+   "name": "zip-leapa",
+   "route": "tests/routes/trial/zip_leap.json"
+  },
+  {
+   "name": "zip-leapb",
+   "route": "tests/routes/trial/zip_leap.json"
+  },
+  {
+   "name": "zip-latea",
+   "route": "tests/routes/trial/zip_late.json"
+  },
+  {
+   "name": "zip-lateb",
+   "route": "tests/routes/trial/zip_late.json"
+  },
+  {
+   "name": "flow-chaina",
+   "route": "tests/routes/trial/flow_chain.json"
+  },
+  {
+   "name": "flow-chainb",
+   "route": "tests/routes/trial/flow_chain.json"
+  }
+ ],
+ "as": "routes"
+}
