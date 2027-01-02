@@ -2839,7 +2839,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // The cloth of the tent's hall hands its lanterns' light on, from everywhere about the same.
             if in_tent(p) {
                 // From the floor at the middle of its front.
-                let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.1);
+                let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.25);
                 let lamps = hall_lamp(HALL_LAMP_0 - q, pbr.N) + hall_lamp(HALL_LAMP_1 - q, pbr.N) + hall_lamp(HALL_LAMP_2 - q, pbr.N) + 0.7 * hall_lamp(HALL_LAMP_3 - q, pbr.N);
                 fill = vec3<f32>(1.0, 0.68, 0.38) * HALL_BACK * (0.07 * (1.0 - 0.25 * pbr.N.y) + 2.6 * lamps) * min(open.x * 1.4, 1.0) * left;
                 fill += vec3<f32>(1.0, 0.40, 0.12) * (HALL_BACK * 1.5 * (1.0 + 0.07 * sin(globals.time * 3.1) + 0.06 * sin(globals.time * 7.3 + 1.0) + 0.04 * sin(globals.time * 13.7)) * hall_stove(HALL_STOVE - q, pbr.N)) * min(open.x * 1.4, 1.0) * left;
