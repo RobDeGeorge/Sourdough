@@ -142,7 +142,7 @@ static ALL: [Made; 11 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/wheel_fire.json"), turns: &["force"], voices: 3, level: 0.45, ship: false, lean: false, costs: 1.7, matters: 4.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wheel_ice.json"), turns: &["force"], voices: 3, level: 0.40, ship: false, lean: false, costs: 1.2, matters: 4.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wheel_wind.json"), turns: &["force"], voices: 3, level: 0.45, ship: false, lean: false, costs: 1.2, matters: 4.0 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/wheel_earth.json"), turns: &["force"], voices: 3, level: 0.50, ship: false, lean: false, costs: 1.5, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wheel_earth.json"), turns: &["force"], voices: 3, level: 0.72, ship: false, lean: false, costs: 1.5, matters: 4.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wheel_taken.json"), turns: &["force"], voices: 2, level: 0.50, ship: false, lean: false, costs: 1.4, matters: 4.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
@@ -1619,7 +1619,7 @@ pub(super) mod tests {
         }
         // One turns the ring often: its notes are small beside what is cast, none stands out, and the paper is heard no louder than a page.
         for what in ["wheel_fire", "wheel_ice", "wheel_wind", "wheel_earth"] {
-            assert!((all["wheel_fire"].0 - all[what].0).abs() < 5.0 && all[what].0 < all["fire_cast"].0 - 6.0, "{what}: {:?}", all[what]);
+            assert!((all["wheel_fire"].0 - all[what].0).abs() < 5.0 && all[what].0 < all["fire_cast"].0 - 6.0, "{what}: {:?}", ["wheel_fire", "wheel_ice", "wheel_wind", "wheel_earth", "fire_cast", "page_turns", "wheel_rises"].map(|w| (w, all[w].0)));
         }
         assert!((all["wheel_rises"].0 - all["page_turns"].0).abs() < 6.0);
         assert!(all["fire_burst"].0 > all["fire_cast"].0 && all["earth_wall"].0 > all["earth_sinks"].0 + 4.0 && all["earth_wall"].0 > all["earth_dull"].0 + 4.0);
