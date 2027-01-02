@@ -77,7 +77,7 @@ struct Macros {
 fn made_on<'a>(piece: &Follows, head: &'a str) -> &'a str {
     match piece {
         Follows::Hair(_) => before(head),
-        Follows::Own(_) | Follows::Hat(_) => GROWN_ON,
+        Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_) => GROWN_ON,
         _ => head,
     }
 }
@@ -677,7 +677,7 @@ impl Kit {
 
     /// How far each point of the skin lies from that of the head a thing was made on.
     pub(super) fn carries(&self, to: &Follows) -> Option<Vec<Vec3>> {
-        let (Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head)) = to else { return None };
+        let (Follows::Hair(head) | Follows::Own(head) | Follows::Tucked(head) | Follows::Hat(head)) = to else { return None };
         let made = made_on(to, head);
         let (was, is) = (self.heads.get(made)?, self.heads.get(head)?);
         if made == head {
@@ -721,11 +721,11 @@ impl Kit {
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
         let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
             Follows::Dress => (&self.dressed, &|_| true),
-            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head) | Follows::Eye(head, _) => {
+            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Tucked(head) | Follows::Hat(head) | Follows::Eye(head, _) => {
                 // Hair was made on the older head: it is tied to that one, and then `carried`.
                 let of = made_on(to, head);
                 let Some(head) = self.heads.get(of) else { return vec![] };
-                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_));
+                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
             }
         };
@@ -738,7 +738,12 @@ impl Kit {
             Follows::Hat(_) => p.y.max(1.628),
             _ if hangs(p) => p.y.max(1.565),
             // A tail goes with the back of the head it hangs from: by the neck its end was bent on whoever holds theirs otherwise.
-            Follows::Own(_) if p.z > 0.095 => p.y + (1.598 - p.y).max(0.0) * ((p.z - 0.095) / 0.017).min(1.0),
+            Follows::Own(_) | Follows::Tucked(_) => {
+                let y = if p.z > 0.095 { p.y + (1.598 - p.y).max(0.0) * ((p.z - 0.095) / 0.017).min(1.0) } else { p.y };
+                // Under a hat it goes with the hat: by the temples and the nape, where others are broader, it came out over the edge.
+                let under = if matches!(to, Follows::Tucked(_)) { ((p.y - 1.546) / 0.024).clamp(0.0, 1.0) } else { 0.0 };
+                y + (1.628 - y).max(0.0) * under
+            }
             _ => p.y,
         };
         let some = |points: &[Vec3]| {
@@ -799,6 +804,8 @@ pub enum Follows {
     Hair(String),
     /// Hair and beard made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
     Own(String),
+    /// The same under a hat: from the edge of the hat upwards it goes with that.
+    Tucked(String),
     /// A hat made on `folk::GROWN_ON`: it goes with the skull alone, or the ears and the neck below pull folds into it.
     Hat(String),
     /// Which of the two eyes in the file.
@@ -906,7 +913,7 @@ impl Goes {
                 let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
                 points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
             }
-            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
+            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
             Follows::Dress => points
                 .iter()
                 .zip(knots)
@@ -1230,7 +1237,7 @@ impl Part {
             self.points.iter().zip(&by).map(|(p, by)| goes.dress(*p, by.truncate(), by.w)).collect()
         };
         // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
-        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) | Follows::Eye(..)) {
+        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_) | Follows::Eye(..)) {
             return (points, self.normals.clone());
         }
         let (was, is) = (self.facing(&self.points), self.facing(&points));

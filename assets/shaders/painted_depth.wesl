@@ -33,6 +33,8 @@ fn by_eye() -> bool {
 // Does it stand here exactly as `vertex` in painted.wesl puts it?
 fn known() -> bool {
     @if(LIFTED) { return false; }
+    // Hair, cut out here by the same picture as in the paint; its corners are never seen through. `hair_first` in painted.rs.
+    @if(HAIR_FIRST) { return true; }
     // Bent below, like the paint, where its motion is asked for.
     @if(BENDS && !MOTION_VECTOR_PREPASS) { return false; }
     let kind = surface.kind.x;
