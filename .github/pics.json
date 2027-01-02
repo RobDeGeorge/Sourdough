@@ -1,0 +1,113 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_LEVEL": "medium"
+ },
+ "views": [
+  {
+   "name": "cave",
+   "pos": [
+    -16,
+    6.0,
+    187
+   ],
+   "target": [
+    -15.4,
+    5.7,
+    177
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "cave-out",
+   "pos": [
+    -15.2,
+    6.0,
+    177.5
+   ],
+   "target": [
+    -15.6,
+    5.6,
+    192
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "cave-deep",
+   "pos": [
+    -15.0,
+    3.6,
+    162.0
+   ],
+   "target": [
+    -18.5,
+    2.6,
+    154.5
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "cellar",
+   "pos": [
+    17.07,
+    4.55,
+    17.2
+   ],
+   "target": [
+    21.57,
+    4.3,
+    26.1
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "cellar-back",
+   "pos": [
+    21.0,
+    4.5,
+    25.0
+   ],
+   "target": [
+    17.07,
+    4.2,
+    17.2
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "porch-roof",
+   "pos": [
+    9.0,
+    7.9,
+    11.0
+   ],
+   "target": [
+    10.9,
+    9.7,
+    12.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "porch-roof-far",
+   "pos": [
+    8.0,
+    7.6,
+    8.6
+   ],
+   "target": [
+    10.7,
+    9.4,
+    12.0
+   ],
+   "hour": 22,
+   "weather": "clear"
+  }
+ ]
+}
