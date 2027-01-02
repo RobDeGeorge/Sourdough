@@ -923,7 +923,7 @@ impl Lives {
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| !bears(at)) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
             // At ease nobody minds a foot that is a little out of place.
-            if wrong[leg] > if crossed { 0.05 } else { 0.06 + 0.06 * self.eased + if rested > 1.3 { 0.12 } else { 0.0 } } {
+            if wrong[leg] > if crossed { 0.05 } else { 0.06 + 0.06 * self.eased + if rested > 1.3 { if footing { 0.15 } else { 0.12 } } else { 0.0 } } {
                 (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, if crossed && footing { 0.16 } else { 0.24 }, 0.0);
             }
         }
@@ -1019,7 +1019,7 @@ impl Lives {
                 Some(_) => (foot.held, foot.off) = (None, ((foot.was - there).with_y(foot.off.0.y), Vec3::ZERO)),
                 // On its way in from over the edge it is not down yet.
                 // And standing it is down when it is there, not while it still comes down.
-                None if footing && slow && down && (foot.off.0.with_y(0.0).length() > 0.07 || (high - foot.ground).abs() > 0.012) => {}
+                None if footing && slow && down && foot.lately < 0.5 && (foot.off.0.with_y(0.0).length() > 0.07 || (high - foot.ground).abs() > 0.012) => {}
                 None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.9 && !(slow && !bears(there + foot.off.0)) => foot.held = Some((there + foot.off.0).with_y(there.y)),
                 None => {}
             }
@@ -1074,7 +1074,8 @@ impl Lives {
                         let (high, up) = ground(p);
                         // Of the same ground, and not of the next step of a stair.
                         let same = up != Vec3::ZERO && (high - self.base - foot.ground - rises(under.1, p - asks)).abs() < 0.07;
-                        if same { (high - p.y).max(0.0) } else { 0.0 }
+                        // A boot gives a little, and sand too.
+                        if same { (high - p.y - 0.008).max(0.0) } else { 0.0 }
                     });
                     raised = front.min(0.10);
                     heel_up = ((heel - front) / SOLE).clamp(0.0, 0.5).atan();
@@ -1086,6 +1087,8 @@ impl Lives {
             }
             ankles[leg] = at - out.turn[ankle] * part(ankle, toe) + Vec3::Y * (stands_up + foot.raised);
         }
+        // What both feet come up the hips come up too, or both knees would bend for it.
+        hips.y += self.feet.iter().map(|f| f.raised + f.heel_up.sin() * SOLE).fold(f32::MAX, f32::min).clamp(0.0, 0.08);
         self.touch(m, row.heel);
 
         // A leg too short for where its foot is: the hips give.
