@@ -801,8 +801,8 @@ impl Lives {
         let kept = self.takes.slides.iter().any(|s| (*s..s + 3).contains(&here)) || (self.takes.squat.0..self.takes.squat.1).contains(&here);
         let to = if m.low && !kept && m.ground { 1.0 } else { 0.0 };
         // Worked out whole, as `fades` does it: step by step it would fly apart where a picture takes long.
-        let (off, goes) = fades((Vec3::X * (self.low.0 - to), Vec3::X * self.low.1), 0.08, dt);
-        self.low = (to + off.x, goes.x);
+        let bent = fades((Vec3::X * (self.low.0 - to), Vec3::X * self.low.1), 0.08, dt);
+        self.low = (to + bent.0.x, bent.1.x);
         let low = self.low.0;
         for (b, by) in [(0, 0.42), (1, 0.66), (2, 0.80)] {
             // Most of his own leaning is out of place there: into a start he would end on his nose.
