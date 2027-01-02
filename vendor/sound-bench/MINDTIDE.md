@@ -12,4 +12,4 @@ The switches and the menu (`lamp_click`, `relay_click`, `lantern_wheel`, `ui_*`)
 (`star_boost`) and its hiss, has fewer voices, and its lowest note is three that drift: alone it stood 18 dB over all beside it and boomed.
 The spell book (note 150): `earth_spike`, `earth_wall`, `earth_sinks`, `earth_dull`, `fire_cast`, `fire_burst`, `ice_cast`, `ice_hits`, `gust_cast`, `gust_hits` and `page_turns` are made here, told how large or how full it is.
 The ring of spells (note 177): `wheel_rises`, `wheel_taken` and one small note for each spell, `wheel_fire`, `wheel_ice`, `wheel_wind` and `wheel_earth`, made here.
-The Skimmer (note 155): `skimmer_fan` is told how fast her fan turns, how hard it pulls, how far she leans and how deep she is pressed; `skimmer_air` is the wind past her rider and the spray; `skimmer_hop` and `skimmer_lands` sound once. All four are made here.
+The Skimmer (note 155): `skimmer_fan` is told how fast her fan turns, how hard it pulls, how far she leans and how deep she is pressed; `skimmer_air` is the wind past her rider and the spray; `skimmer_hop`, `skimmer_lands` and `skimmer_boost` (note 170) sound once. All five are made here.
