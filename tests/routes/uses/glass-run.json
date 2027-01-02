@@ -1,0 +1,79 @@
+{
+ "area": "island_cove",
+ "needs": "lab",
+ "legs": [
+  {
+   "name": "through the round door",
+   "from": [
+    -134.91,
+    8.6,
+    1.2
+   ],
+   "to": [
+    -132.04,
+    -0.23
+   ],
+   "expect": "reach",
+   "height": 8.4
+  },
+  {
+   "name": "take the hop glass from its stand",
+   "to": [
+    -133.4,
+    -6.1
+   ],
+   "expect": "reach",
+   "take": "Hop_Glass"
+  },
+  {
+   "name": "runs with the glass, from the right",
+   "to": [
+    95,
+    196
+   ],
+   "look": [
+    108,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "linger": 1.0,
+   "outside": [
+    2.6,
+    70,
+    -2,
+    0.0667
+   ],
+   "from": [
+    77,
+    5.2,
+    196
+   ]
+  },
+  {
+   "name": "runs with the glass, from the front",
+   "to": [
+    95,
+    196
+   ],
+   "look": [
+    108,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "linger": 1.0,
+   "outside": [
+    2.6,
+    150,
+    -2,
+    0.0667
+   ],
+   "from": [
+    77,
+    5.2,
+    196
+   ]
+  }
+ ]
+}
