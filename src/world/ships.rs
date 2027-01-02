@@ -32,7 +32,7 @@ pub const TAKES: &str = "s to settle";
 pub const ANGLE: &str = "rad";
 pub const SPINS: &str = "rad/s";
 
-pub static NUMBERS: [Number; 30] = [
+pub static NUMBERS: [Number; 33] = [
     number([17.0, 8.0, 38.0], line(0, "ship_cruise", "How Fast She Flies", "m/s", 1.0, "Flying on without Shift.")),
     number([61.0, 42.0, 90.0], line(0, "ship_hurry", "How Fast in a Hurry", "m/s", 1.0, "With Shift held and the burner lit. 61 is 220 km/h.")),
     number([0.75, 0.2, 3.0], line(0, "ship_gathers", "How Soon She Gets There", RATE, 0.05, "How long she takes to her full speed. More is quicker off the mark, less is heavier.")),
@@ -60,6 +60,9 @@ pub static NUMBERS: [Number; 30] = [
     number([3.6, 0.5, 12.0], turned(line(1, "skimmer_catches", "How Far Off the Gas", RATE, 0.1, "The same once you let go of the gas: then she catches herself."))),
     number([0.6, 0.0, 1.0], line(1, "skimmer_lean", "How Far She Leans", ANGLE, 0.05, "How far she lies into a fast curve.")),
     number([1.5, 0.3, 5.0], line(1, "skimmer_hop", "How High She Hops", "m", 0.1, "Press her down with Space and let go.")),
+    number([1.5, 0.0, 6.0], line(1, "skimmer_kick", "How High the Boost Kicks", "m", 0.1, "Space again in the air: so much higher she goes.")),
+    number([9.0, 0.0, 25.0], line(1, "skimmer_kicks_on", "How Far the Boost Pushes", "m/s", 0.5, "So much faster she is after it, the way she points.")),
+    number([1.0, 0.0, 3.0], line(1, "skimmer_kicks", "Boosts in the Air", "", 1.0, "How many she has in one flight. She is ready again a moment after she lands.")),
     number([1.0, 0.4, 2.0], line(1, "skimmer_high", "How High She Rides", "m", 0.05, "Over the ground and the sea. Low is quicker to look at, high passes over more.")),
     number([7.0, 3.0, 14.0], line(1, "skimmer_stiff", "How Stiff Her Springs Are", "", 0.5, "More feels every stone, less floats and dips.")),
     number([0.5, 0.25, 1.5], line(1, "skimmer_soft", "How Soon She Steadies", "", 0.05, "Less and she rocks on after a bump, more and she lies like a board.")),
@@ -127,6 +130,9 @@ impl Ships {
                 "skimmer_catches" => &mut f.grip[1],
                 "skimmer_lean" => &mut f.lean,
                 "skimmer_hop" => &mut f.hop,
+                "skimmer_kick" => &mut f.kick,
+                "skimmer_kicks_on" => &mut f.kicks_on,
+                "skimmer_kicks" => &mut f.kicks,
                 "skimmer_high" => &mut f.high,
                 "skimmer_stiff" => &mut f.stiff,
                 "skimmer_soft" => &mut f.soft,
