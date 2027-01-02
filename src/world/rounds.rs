@@ -85,6 +85,9 @@ struct Spot {
     /// In the film, hold the right button from one second to another, and but for the first and last 0.6 move the mouse so many pixels a second.
     #[serde(default)]
     chooses: Option<[f32; 3]>,
+    /// In the film, jump at these seconds.
+    #[serde(default)]
+    jumps: Vec<f32>,
     /// Go on ahead all the while: walk, swim, row.
     #[serde(default)]
     ahead: bool,
@@ -408,7 +411,7 @@ fn casting((pages, every, long): (u32, f32, f32), gone: f32) -> (bool, bool) {
 }
 
 /// What a player would press at this spot.
-fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>, mut down: Local<bool>) {
+fn keys((time, rounds): (Res<Time>, Res<Rounds>), mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>, mut down: Local<bool>, mut jumped: Local<(usize, usize)>) {
     let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
     let filmed = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
     if spot.enters.is_some_and(|at| filmed >= at) && *pressed != Some(rounds.at) {
@@ -421,7 +424,13 @@ fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Loca
     *down = using;
     intent.using |= using;
     intent.second |= spot.chooses.is_some_and(|[from, to, _]| (from..to).contains(&filmed));
-    intent.hand.x += spot.chooses.filter(|[from, to, _]| (*from + 0.6..*to - 0.6).contains(&filmed)).map_or(0.0, |c| c[2] / spot.a_second.unwrap_or(12.0));
+    intent.hand.x += spot.chooses.filter(|[from, to, _]| (*from + 0.6..*to - 0.6).contains(&filmed)).map_or(0.0, |c| c[2] * time.delta_secs());
+    if jumped.0 != rounds.at {
+        *jumped = (rounds.at, 0);
+    }
+    if rounds.filmed > 0 && spot.jumps.get(jumped.1).is_some_and(|at| filmed >= *at) {
+        (jumped.1, intent.jump) = (jumped.1 + 1, true);
+    }
     intent.second |= turns || spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
     if !spot.goes.is_empty() {
         let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
