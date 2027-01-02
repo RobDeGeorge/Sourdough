@@ -1447,6 +1447,59 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// Stopping and standing with one foot on a step or a slope: nobody goes on treading, and no foot hangs in the air (claude-5's count).
+    #[test]
+    fn nobody_treads_with_one_foot_on_a_step() {
+        let (rest, _) = made();
+        let mut said = vec![];
+        for ease in [0.0, 1.0] {
+            for (kind, high) in [("step", 0.05f32), ("step", 0.10), ("step", 0.15), ("step", 0.18), ("step", 0.22), ("step", 0.30), ("step", 0.40), ("slope", 0.2), ("slope", 0.4), ("slope", 0.6), ("ahead", 0.15), ("ahead", 0.20), ("ahead", 0.30)] {
+                for speed in [0.0f32, 1.8, 4.6, 8.4] {
+                    for off in [-0.04f32, 0.0, 0.04] {
+                        let land = |p: Vec3| match kind {
+                            "step" => (if p.x > off { -high } else { 0.0 }, Vec3::Y),
+                            "ahead" => (if p.z < off { -high } else { 0.0 }, Vec3::Y),
+                            _ => (-p.x * high, Vec3::new(high, 1.0, 0.0).normalize()),
+                        };
+                        let mut lives = Lives::new(&rest);
+                        lives.ease = ease;
+                        let (dt, mut feet) = (1.0 / 60.0, Vec3::Z * speed * 1.1);
+                        let (mut was, mut last, mut steps, mut worst, mut low, mut up): ([bool; 2], Option<Pose>, usize, f32, f32, usize) = ([true; 2], None, 0, 0.0, 9.0, 0);
+                        for i in 0..720 {
+                            let t = i as f32 * dt;
+                            let vel = Vec3::NEG_Z * if t < 1.0 { speed } else { (speed * (1.0 - (t - 1.0) / 0.2)).max(0.0) };
+                            feet += vel * dt;
+                            let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                            let b = lives.step(&m, &rest, None, &land);
+                            let held = lives.feet.map(|f| f.held.is_some());
+                            if t > 4.0 {
+                                steps += (0..2).filter(|l| was[*l] && !held[*l]).count();
+                                up += held.iter().filter(|h| !**h).count();
+                                low = low.min(b.at[HIPS].y - feet.y);
+                                if let Some(l) = &last {
+                                    worst = LEGS.iter().map(|leg| b.at[leg[5]].distance(l.at[leg[5]])).fold(worst, f32::max);
+                                }
+                            }
+                            (was, last) = (held, Some(b));
+                        }
+                        said.push(format!("LOOK ease {ease} {kind} {high} from {speed} off {off}: steps {steps}, pictures with a foot up {up}, fastest foot {:.1} mm a picture, hips low {low:.3}", worst * 1000.0));
+                    }
+                }
+            }
+        }
+        // All in one line, for the log at GitHub keeps only a few: how many of the 12 ways of coming there tread, and how often at most.
+        let mut all = std::collections::BTreeMap::<String, (usize, usize, usize)>::new();
+        for s in &said {
+            let words: Vec<&str> = s.split_whitespace().collect();
+            let number = |after: &str| s.split(after).nth(1).unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<usize>().unwrap();
+            let (steps, up) = (number("steps "), number("foot up "));
+            let row = all.entry(format!("{}{}{}", &words[3][..2], words[4], if words[2] == "0" { "old" } else { "" })).or_default();
+            *row = (row.0 + (steps > 2) as usize, row.1.max(steps), row.2.max(up));
+        }
+        let (bad, line) = (all.values().map(|r| r.0).sum::<usize>(), all.iter().filter(|r| r.1.0 > 0 || r.1.2 > 60).map(|(k, r)| format!("{k}:{}/{}/{}", r.0, r.1, r.2)).collect::<Vec<_>>().join(" "));
+        assert!(line.is_empty(), "{bad} of {} tread; what:how many of 12/most steps/most pictures with a foot up {line}", said.len());
+    }
+
     /// A slide in a curve, to either side and as tight as it gets: he leans into it, not onto his face, and nothing goes into the ground.
     #[test]
     fn a_slide_in_a_curve_stays_whole() {
