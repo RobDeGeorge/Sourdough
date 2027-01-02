@@ -14,6 +14,7 @@ use super::loose::Loose;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
+use crate::player::outside::EyeStands;
 use crate::state::AppState;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -50,7 +51,7 @@ impl Plugin for FirePlugin {
         app.add_plugins(crate::ready::PaintPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
             .add_systems(Update, (leap, kindle, set_alight, cling, give_wick, tend, trim.run_if(resource_exists::<Now>)))
-            .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, face_viewer.in_set(EyeStands));
     }
 }
 
