@@ -348,6 +348,11 @@ impl Gait {
         self.rests.on
     }
 
+    /// The left arm is not yet where it would be if it had something to hold (`reach`).
+    pub fn reaches(&self) -> bool {
+        self.holds[0] < 0.9
+    }
+
     /// How far round to the left the shoulders are of somebody whose hands are full and who looks to `yaw`.
     pub fn shoulders(&self, yaw: f32) -> f32 {
         self.yaw + wrap(self.chest.unwrap_or(yaw) - self.yaw) * FOLLOWS
